@@ -1,4 +1,205 @@
-# GymLog / 练有所迹 — 接手说明
+# GymLog / 练有所迹 — AI Agent 开发指南与长期知识库
+
+> 本文件由原 `airead.md` 升级迁移而来（2026-11-26），是本项目**唯一**的 AI Agent 项目指南。
+> 结构：前部 = 当前状态与开发规范（权威，动手前必读）；中部 = 技术架构、数据库、业务规则与功能说明（详细知识，**其中仍有效的规则照常适用**）；后部 = 历史开发记录（按时间顺序，只增不改）。
+> **冲突处理规则**：当前状态、版本、数据库、备份、模式数量一律以第 2 节表格和实际源码为准。中部是详细知识，其中的技术规则/易踩坑点仍然有效；但其中「当前版本」「Room 19/21/22」「VERSION = 2」「三种模式」「开发中/尚未发版」等**时效性表述**是写作当时的状态，已被第 2 节与第 11 节取代，不得据此推断现状。后部是历史事实，不代表当前实现。
+
+---
+
+## 文档导航索引
+
+> 按下面的标题可直接跳到对应章节（标题与本文实际章节一致）。命中多条任务时，以第一部分的当前规则为准，再到第二/三部分查细节与历史。
+
+**按内容类型定位**
+
+| 你要找的内容 | 位置 |
+| --- | --- |
+| 当前状态（版本、数据库、备份、模式数量、测试基线、Git） | [第一部分 · 2. 当前项目实际状态](#2-当前项目实际状态) |
+| 架构（文件地图、依赖方向） | [第一部分 · 4. 项目架构](#4-项目架构) |
+| 数据库（迁移链、加列规则、CASCADE 陷阱） | [第一部分 · 6. 数据库及迁移规范](#6-数据库及迁移规范)；第二部分「数据模型」 |
+| 业务规则（硬约束、训练规则、PR、日历、首页汇总） | [第一部分 · 5. 核心开发规范（硬约束）](#5-核心开发规范硬约束)；第二部分「训练规则」「PR、日历、趋势、首页」「日历日类型」 |
+| 主要功能（信息架构、身体数据、照片墙、动作库、通知、计时器） | 第二部分「信息架构（当前）」「身体数据」「照片墙」「动作库」「正在训练通知（前台服务）」「计时器」 |
+| 历史记录（历史需求、各版本发版、逐次改动） | 第三部分；第二部分「历史需求（都已落地）」及各「1.5.x / 1.6.x 发版」条目 |
+| 过时的当前规则 → 现行替代 | [第一部分 · 11. 已识别的过时信息](#11-已识别的过时信息原文--当前实际) |
+
+**按开发任务定位**
+
+| 当前任务 | 先读（第一部分） | 再看（第二/三部分） |
+| --- | --- | --- |
+| 接手项目、判断当前版本 | 2、11 | — |
+| 改训练记录 / 组 / 重量 / 容量 / PR | 5、8 | 「训练规则」「PR、日历、趋势、首页」「改代码时容易踩的点」 |
+| 改数据库 / 加字段 / 写迁移 | 6 | 「数据模型」 |
+| 改备份 / 导入导出 / 清除数据 | 5、6 | 「备份与清除」 |
+| 改通知 / 前台服务 / 计时器 | 5 | 「正在训练通知（前台服务）」「计时器」「计时器后台/锁屏震动提醒」 |
+| 改动作库 / 数据集 / 别名 / 肌群素材 | 5 | 「动作库」「数据模型」 |
+| 改照片墙 | 5 | 「照片墙」 |
+| 改首页 / 日历 / 统计 | 5 | 「信息架构（当前）」「PR、日历、趋势、首页」「日历日类型」 |
+| 编译 / 测试 / 发版 / 推送 | 3、7 | 第三部分「配重片完善与持久化（2026-11-26）」 |
+| 配重片（PLATE）相关 | 2、5、6 | 第三部分「配重片完善与持久化」；第二部分「负重片模式（第 4 种负重模式）」系列条目 |
+| 追溯某功能为何这样设计 | 11 | 第三部分；第二部分「历史需求（都已落地）」与各发版条目 |
+
+---
+
+## 第一部分：AI Agent 必读指南（当前权威）
+
+### 1. 项目概述
+
+本地离线的 Android 力量训练记录应用。单 Activity，Kotlin + Jetpack Compose + Room，没有账号、没有网络同步，界面中文。启动器中文名「练有所迹」，英文名 Traivol（`values-en/strings.xml` 的 `app_name`）。包名 `com.example.gymlog`，数据库文件 `gymlog.db`。
+
+用户使用简体中文沟通。版本说明写在 `ui/settings/ReleaseNotes.kt` 的 `ReleaseHistory.notes`，新版本插在列表最上面；关于页读安装包的 `versionName`。
+
+### 2. 当前项目实际状态
+
+以下为 2026-11-26 直接核对源码的结果，**覆盖原 `airead.md` 中一切过时说法**：
+
+| 项 | 当前值 | 依据 |
+| --- | --- | --- |
+| versionCode / versionName | **24 / 1.6.4** | `app/build.gradle.kts` |
+| Room 数据库版本 | **26** | `GymLogDatabase.kt` `version = 26` |
+| 迁移链 | 1→2→…→24→25→**26**，共 25 个 Migration | `GymLogMigrations.kt`，`GymLogApplication.kt` 注册 |
+| 备份格式 | `format = gymlog`，**VERSION = 3** | `BackupCodec.kt` |
+| 负重模式 | **4 种**：`WEIGHTED` / `BODYWEIGHT` / `BODYWEIGHT_PLUS` / `PLATE`（配重片） | `data/WeightMode.kt` |
+| 数据集动作 | **1283** 条 | `assets/exercises/dataset_v1.json` |
+| 单元测试 | **90 类 / 472 用例 / 0 失败** | `testDebugUnitTest` 实测 |
+| Git | master，HEAD `a2ef5e7`，已推送 origin；之前有 stash `stash@{0}: On liquid-glass-home: ide-noise` | `git status` / `git log` |
+
+**关键说明**：1.6.4 已于 2026-11-10 发版。其后的「配重片模式完善」（插片明细持久化 Room 25→26、备份格式 v3）已提交推送，但**尚未升版本号、尚未发版**——versionCode 仍是 24 / 1.6.4，没有新 tag、没有新 Release、没有重新打包 APK。中部/后部保留的原文中「1.6.2 是当前版本」「Room 19/21/22」「VERSION = 2」「三种重量模式」等均为当时状态，现行值见本节表格与第 11 节对照表；原文照留不删，但不得当作当前规则。
+
+### 3. 技术栈
+
+- Kotlin 2.2.10，AGP 9.4.1，Compose BOM 2026.02.01，Room 2.8.5 + KSP，minSdk 24，target/compile 37，开启 core library desugaring。
+- JDK：`gradle.properties` 的 `org.gradle.java.home` 指向本机 Android Studio JBR（OpenJDK 25）。Kotlin 在 JDK 25 上回退 JVM target 24 是警告，不是失败。
+- `gradle/gradle-daemon-jvm.properties` 的 toolchain 25 会尝试联网下载 Temurin，本机经常失败；不要为此改 Gradle 配置，除非用户要求。Android Studio 里直接编译即可。
+- 单测：Robolectric 4.17、sdk 34、内存数据库，`:app:testDebugUnitTest`。`TrainingTrendScreen` 里 `Modifier.menuAnchor()` 的弃用警告是旧的，没让改就别动。
+
+### 4. 项目架构
+
+依赖方向：界面 ViewModel → Repository → Dao。重量、PR、趋势、日历排序/上色、首页汇总、计时、日类型、配重片换算等纯逻辑集中在 `data/`，单测打这些函数。
+
+```
+app/src/main/java/com/example/gymlog/
+  MainActivity.kt              主题入口、通知权限申请
+  GymLogApplication.kt         手写依赖注入：Room、各 Repository、SessionDraftStore、BackupRepository，注册 MIGRATION_1_2…25_26
+  data/                        Entity、Dao、Migration、纯逻辑（CalendarDayColor / DayKind / WeightLogic / PlateLogic / PersonalRecordLogic / TrendLogic 等）
+  data/ActiveWorkoutNotifier.kt / WorkoutNotificationService.kt / WorkoutNotificationReceiver.kt / WorkoutNotificationState.kt
+                               「正在训练」系统通知（前台服务），见中部「正在训练通知」
+  ui/GymLogApp.kt              自研内存导航（Screen，无 Navigation Compose）、五个根页面、日历训练卡片与日类型
+  ui/home/                     首页：周/月汇总、当天足迹；HomeTheme.kt 是首页材质 token
+  ui/train/                    训练入口（动作库、训练记录）、ActiveWorkoutMiniBar
+  ui/session/                  编辑一次训练（SessionEditorViewModel / SessionEditorScreen）
+  ui/exercise/                 动作库与示意图、动作详情
+  ui/body/                     身体数据（展示/编辑/历史）
+  ui/muscle/                   人体底图、遮罩高亮、围度标注
+  ui/photo/                    照片墙、详情、编辑器
+  ui/stats/ / ui/progress/     趋势图 / 统计入口
+  ui/timer/                    独立训练计时器
+  ui/settings/                 我的、设置、数据备份、关于、头像裁剪、ReleaseNotes
+  ui/calendar/                 月历展开、日类型选择器
+  ui/theme/                    主题、部位颜色；CeramicSurface.kt = 全站卡片材质与页面背景
+app/src/main/assets/exercises/ 数据集 dataset_v1.json、媒体、素材说明
+app/src/main/assets/muscle_masks/{male,female}/{front,back}/  按性别拆分的肌肉遮罩
+app/src/test/                  逻辑与迁移测试，不覆盖界面导航
+```
+
+### 5. 核心开发规范（硬约束）
+
+- 升级数据库只用 Room `Migration`。禁止 `fallbackToDestructiveMigration`，禁止为改表卸载或清空用户数据。
+- 用户主动点的「清除本地数据」是唯一允许清空训练库相关表的路径，且必须保留两步确认。清除**不会**删除照片墙文件与 `photo_wall` 行。
+- 不引入 Navigation Compose。导航是 `GymLogApp.kt` 里的内存状态 `Screen`。
+- 不改备份格式已有字段含义。可以加可选字段，旧文件必须还能导入。**当前 `BackupCodec.VERSION = 3`**：v1 没有计时/头像键，v2 没有配重片明细键，都要能导入；`dayKinds`、配重片三键是可选数组/字段，缺键按空处理。照片墙**不进**备份 JSON。备份在旧版 App 上会因版本过高判 `UNSUPPORTED`，这是升格式的必然代价。
+- 数据集动作缩略图/GIF 版权归 Gym visual，按 180×180 授权随 APK 打包；备用示意图 Bryl Lim / Everkinetic，CC BY-SA 4.0。不要重新生成，不要删署名字符串 `exercise_art_credit`。人体底图和肌肉遮罩同样不要重画、不要改 `muscleId` 凑文件名。
+- 「正在训练通知」只是计时状态的只读消费方：**不得在通知/服务里另起计时**，否则出现第二套时间基准；清理只允许发生在 `activeDraft` 被清空时（保存成功/舍弃/删除），保存失败不得清理。
+- 页面业务文案不要随启动器改名一起改。
+- 明确没做、先不要做的：**训练流程内自动的组间休息计时**（练完一组自动进入下组倒计时的功能）、记组复制、估算 1RM、热身组、训练计划占位页。注意区分：训练页「训练计时器」是**用户手动启动的独立工具**（含倒计时/秒表/计次，见中部「计时器」「正在训练通知」），它一直存在，入口在动作库下方，不要删也不要当成未做功能去"补实现"。
+- 文案细节：动作别名/怎么做/细节一律中文；详情页不加解释性小字（用户明确不喜欢）；英文资源只覆盖少数文案，不要整份翻译。
+
+### 6. 数据库及迁移规范
+
+- `GymLogDatabase` 当前 **version 26**，`@Database` 注册在 `GymLogApplication.kt`，`exportSchema = false`（没有 schema 校验兜底，迁移写错只能靠迁移测试挡）。
+- 迁移链：1→2→…→18→19→20→21→22→23→24→25→**26**。最近三个是数据集去重/孤儿清理（22→23、23→24、24→25），25→26 是配重片明细三列。
+- `MIGRATION_25_26`：`workout_sets` 加 `plateBarId` / `plateBarCustomKg` / `platePerSideText` 三列，全部可空，带 `PRAGMA table_info` 存在性检查、可重复执行。旧组不回填、不重算 PR。
+- **迁移里不能指望 CASCADE**：Room 迁移期间不开启外键约束。删 `exercises` 行必须自己清五张子表（`exercise_content` / `exercise_media` / `exercise_source_map` / `exercise_muscle_tokens` / `exercise_muscles`），见 `purgeOrphanExerciseReferences()`。
+- 加列一律 additive、可空或带默认值；不删表、不重建含用户数据的表（除 16→17 物理删 `armCm`、22→23 退休数据集动作这类已记录的历史决策）。
+- 备份 `BackupCodec.VERSION = 3`：新增字段必须可选，旧备份缺键安全降级；`BackupRoundTripTest` 守 v1/v2/v3 往返。
+- 改版本号后，**所有显式列出迁移链的迁移测试都要补上最新 Migration**，否则报找不到迁移。当前需同步的文件见中部「改代码时容易踩的点」。
+
+### 7. 测试与构建规范
+
+- 单测：`:app:testDebugUnitTest`。Robolectric 4.17 / sdk 34 / 内存库，不覆盖界面导航。当前基线 472 用例全通过。
+- 命令行若 wrapper 又去下载 gradle，改用本机已解压的 Gradle，并设 `JAVA_HOME` 为 JBR：
+  `JAVA_HOME="D:\Android studio\jbr" C:\Users\75192\.gradle\wrapper\dists\gradle-9.6.0-bin\42k10rwplmzkhuboz9kdazi7s\gradle-9.6.0\bin\gradle.bat`
+- Release：`:app:assembleRelease --no-daemon --max-workers=1`。**release optimization 已关闭**，开启会导致启动 `IllegalAccessError`（1.5.1 踩过）。仓库没有 signingConfig，release 产出是未签名包；实际安装/分发用 `:app:assembleDebug` 的 debug 包。
+- 发版脚本顺序：改版本号 → ReleaseNotes + `ReleaseHistoryTest` 首条断言 → README 版本 → 本文件 → `testDebugUnitTest` → `assembleDebug` → 提交 + tag + push → `gh release create` → `adb install -r`。
+- 推送注记：环境默认代理 `127.0.0.1:14562` 访问 GitHub 会 SSL 握手失败；本机代理 `127.0.0.1:7897` 可用。不改全局配置，用：
+  `env -u https_proxy -u HTTPS_PROXY -u http_proxy -u HTTP_PROXY GIT_TERMINAL_PROMPT=0 git -c http.proxy=http://127.0.0.1:7897 -c https.proxy=http://127.0.0.1:7897 push origin master`
+- `Robolectric` 临时目录路径会把「测试类名 + 方法名」拼进去，方法名太长超 Windows 260 字符会报 `SQLiteCantOpenDatabaseException`；迁移测试的方法名和库名要短。
+- 直接用 adb 改 app 数据库是高危操作：拉取/推回必须含 `gymlog.db` + `-wal` + `-shm` 三件套，先 force-stop（2026-11-02 因只换主库丢过一次数据）。
+
+### 8. 开发工作流程
+
+**开发前**
+1. 读本文件第一部分，确认当前状态与硬约束；不只读历史章节。
+2. `git status` 记录所有已存在修改，区分「用户既有工作」与「本次改动」，不覆盖、不清 workspace、不动 stash。
+3. 核对实际源码版本/数据库/备份版本，不以历史记录推断。
+4. 判断是否需要数据库迁移或备份格式变更；需要时先设计向前兼容方案再动代码。
+
+**开发中**
+1. 局部改动优先，不重写现有模块；纯逻辑放 `data/` 并配单测。
+2. 重量/容量/PR/日历配色/配重片换算各自只保留一套实现，集中在既有纯逻辑文件，不在 UI、ViewModel、Repository 各算一份。
+3. 兼容优先：旧数据库、旧备份、旧草稿必须能读；新增字段用默认值/可选键。
+4. 权限按需申请，不主动索取无关权限；前台服务满足 5 秒契约。
+5. 协程闭包读外部状态一律 `rememberUpdatedState`，避免捕获旧状态。
+
+**开发后**
+1. 跑 `:app:testDebugUnitTest`，记录用例数与失败数；改了迁移就跑迁移测试，改了备份就跑往返测试。
+2. 需要时跑 `:app:assembleDebug` / `compileDebugKotlin`；明确区分「编译通过」「单测通过」「模拟器验证」「真机验证」，不把前者说成后者。
+3. 更新本文件：按第 9 节「文档更新规则」回写（新功能、Bug 修复、架构/数据库/规则变化各记什么，见该节）。
+4. 输出改动文件清单、验证范围、未验证项；未经授权不打包外发、不提交推送、不发布。
+
+### 9. 文档更新规则
+
+- 每次开发完成，按实际代码修改更新 `AGENTS.md`，保证前部当前状态与源码一致。
+- 新功能：记录设计、实现方案、关键代码位置、验证结果（追加到对应详细章节；若是阶段性成果，追加到后部历史记录）。
+- 修 Bug：记录问题现象、原因、解决方案、测试结果。
+- 架构/数据库/业务规则/规范变化：同步更新前部对应小节与中部详细章节，并标注生效日期。
+- 历史记录只追加或修正明显错误，不随意重写、不删减；过时规则不删除，标注「已废弃/被 X 替代」。
+- 避免重复记录相同内容；同一件事在一处详写，别处只留交叉引用。
+- 文件名统一 `AGENTS.md`，不再使用 `airead.md`；新增文档引用一律指向本文件。
+
+### 10. AI Agent 应如何利用本文件
+
+1. **动手前先读第一部分**：当前版本、数据库、备份、负重模式、硬约束、工作流程都在这里，且与源码一致。
+2. **查细节读中部**：按功能标题定位（如「PR、日历、趋势、首页」「正在训练通知（前台服务）」「备份与清除」），中部是完整知识库，含大量易踩坑点。中部开头有统一时效性提示，不逐段标「已废弃」；凡涉及时效性表述，对照第 11 节表格取现行值。
+3. **追溯决策读后部**：想知道某功能为何这样设计、历史上踩过什么坑，按时间顺序读后部历史记录；后部条目是当时事实，不代表现状。
+4. **冲突时以源码为准**：本文件可能与代码有时间差。任何「当前状态」判断，最后都要用实际源码复核一次；发现不一致就更新本文件。
+5. **改完必回写**：把本次改动和验证结果写回本文件，让下一个 Agent 不必重新踩坑。
+
+### 11. 已识别的过时信息（原文 → 当前实际）
+
+| 原文说法（保留在中部/后部） | 当前实际（以前部为准） |
+| --- | --- |
+| 当前版本 1.6.2 / versionCode 22 | 1.6.4 / 24 |
+| Room version 19 / 21 / 22 | Room 26 |
+| 迁移链到 18→19 / 19→20 为止 | 到 25→26，共 25 个迁移 |
+| 备份 `VERSION = 2`、三种模式 | `VERSION = 3`、四种负重模式（新增 `PLATE`） |
+| 「三种重量模式，枚举名不要改」 | 四种，新增 `PLATE("配重片")` |
+| 「只存总重量，不加数据库字段、不做迁移、不改备份」（负重片初版决策） | 已变更为插片明细持久化：Room 25→26 加三列、备份升 v3 |
+| 「进程被杀后恢复尚未实现」 | 已实现 `SessionDraftStore` JSON 草稿快照 |
+| 「当前 1.6.1」「1.5.2（开发中）」 | 均为历史；最新已发版 1.6.4 |
+| 肌群图「按部位/男女双版」早期描述 | 1.6.0 起男女双版 19 肌群；旧 33 肌群 id 全部废弃 |
+| 字体「系统 sans-serif-light」 | 1.6.2 起 OPPO Sans 3.0（Light/Regular/Medium 三档） |
+| 全局材质 `LiquidGlassCard` / 深色渐变 hero 卡 | 1.6.2 起 `CeramicSurface` 哑光陶瓷，深色渐变卡已清除 |
+
+---
+
+## 第二部分：详细知识库（原 `airead.md` 全文，逐节保留）
+
+
+> **时效性提示**：本部分完整保留原 `airead.md` 原文，段落标题按文档层级整体降级（内容一字未删）。其中版本号、Room 版本、备份格式、负重模式数量、「当前」「最新」等表述均为**写作当时状态**，已被第一部分「当前状态」取代；标注「开发中」「尚未发版」的条目多数已发布。不要据此推断当前实现。
+
+> 以下内容是原 `airead.md` 的完整原文，未删减任何功能记录、技术细节、数据库迁移、Bug 修复与决策。少数条目标注了「时效性」提示，指明该段为当时状态、当前规则见第一部分。历史记录只增不改。
+
+### GymLog / 练有所迹 — 接手说明
 
 
 
@@ -18,7 +219,7 @@
 
 
 
-## 硬约束
+#### 硬约束
 
 
 
@@ -40,7 +241,7 @@
 
 
 
-## 技术栈与编译
+#### 技术栈与编译
 
 
 
@@ -58,7 +259,7 @@
 
 
 
-## 目录
+#### 目录
 
 
 
@@ -138,7 +339,7 @@ app/src/test/                    逻辑与迁移测试，不覆盖界面导航
 
 
 
-## 信息架构（当前）
+#### 信息架构（当前）
 
 
 
@@ -202,7 +403,7 @@ app/src/test/                    逻辑与迁移测试，不覆盖界面导航
 
 
 
-## 数据模型
+#### 数据模型
 
 
 
@@ -336,7 +537,7 @@ app/src/test/                    逻辑与迁移测试，不覆盖界面导航
 
 
 
-## 训练规则
+#### 训练规则
 
 
 
@@ -360,7 +561,7 @@ app/src/test/                    逻辑与迁移测试，不覆盖界面导航
 
 
 
-### 组内重量 / 次数的手动输入
+##### 组内重量 / 次数的手动输入
 
 
 
@@ -390,7 +591,7 @@ app/src/test/                    逻辑与迁移测试，不覆盖界面导航
 
 
 
-## PR、日历、趋势、首页
+#### PR、日历、趋势、首页
 
 
 
@@ -464,7 +665,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 日历日类型
+#### 日历日类型
 
 
 
@@ -506,7 +707,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-### 首页视觉体系（2026-11-08 第二轮精修）
+##### 首页视觉体系（2026-11-08 第二轮精修）
 
 首页不再用 `LiquidGlassCard` / `GlassBackdropBlobs`，材质只在 `ui/home/HomeTheme.kt` 里定义，页面不写字面值：
 
@@ -522,7 +723,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 新增文案：`home_day_today`、`home_today_summary`、`home_view_detail`、`home_summary_duration`、`home_empty_timer_hint`。仅中文 `values/`，英文仍走回退。
 
-### 全站材质统一（2026-11-08 第三轮）
+##### 全站材质统一（2026-11-08 第三轮）
 
 首页那套三层材质已铺到全 app，旧的磨砂玻璃卡**整体移除**（不是逐页改）：
 
@@ -537,7 +738,7 @@ PR 在写入前先把每组换成当天的有效重量。
 - 训练「正在训练」迷你条（`ActiveWorkoutMiniBar`）从深色渐变改成白色陶瓷卡，跟随新材质。
 - 删除的东西：`BackdropBlobs`、`GlassBackdropBlobs`、`glassSurface`，以及每张卡重绘模糊背景的实现（滚动时不再逐帧做高斯模糊）。
 
-### 深色 hero 卡清理（2026-11-08 第四轮）
+##### 深色 hero 卡清理（2026-11-08 第四轮）
 
 上一轮只换了 `GymLogCard` 覆盖不到的四个手写卡片，这次一并收掉：
 
@@ -563,7 +764,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 身体数据
+#### 身体数据
 
 
 
@@ -583,7 +784,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 照片墙
+#### 照片墙
 
 
 
@@ -599,7 +800,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-### 编辑器代码结构（2026-10-25 重构，对外接口与行为不变）
+##### 编辑器代码结构（2026-10-25 重构，对外接口与行为不变）
 
 
 
@@ -627,7 +828,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 动作库
+#### 动作库
 
 
 
@@ -647,7 +848,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 正在训练通知（前台服务）
+#### 正在训练通知（前台服务）
 
 
 
@@ -725,7 +926,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 外观与日历配色（1.5.3）
+#### 外观与日历配色（1.5.3）
 
 
 
@@ -753,7 +954,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 通知设置（1.5.3）
+#### 通知设置（1.5.3）
 
 
 
@@ -815,7 +1016,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 计时器
+#### 计时器
 
 
 
@@ -831,7 +1032,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 训练记录重构（工作区进度）
+#### 训练记录重构（工作区进度）
 
 
 
@@ -871,7 +1072,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 动作媒体与训练记录布局
+#### 动作媒体与训练记录布局
 
 
 
@@ -889,7 +1090,7 @@ PR 在写入前先把每组换成当天的有效重量。
 
 
 
-## 备份与清除
+#### 备份与清除
 
 
 
@@ -933,7 +1134,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 外观与图标
+#### 外观与图标
 
 
 
@@ -945,7 +1146,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 进程死亡草稿快照（JSON）
+#### 进程死亡草稿快照（JSON）
 
 
 
@@ -965,7 +1166,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 保存训练页视觉重构
+#### 保存训练页视觉重构
 
 
 
@@ -985,7 +1186,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 动作完成后收起卡变绿
+#### 动作完成后收起卡变绿
 
 
 
@@ -995,7 +1196,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 字体：系统细黑体 Light
+#### 字体：系统细黑体 Light
 
 
 
@@ -1009,7 +1210,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## A 清爽蓝主题：首页 + 训练
+#### A 清爽蓝主题：首页 + 训练
 
 
 
@@ -1039,7 +1240,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 日历月视图：A 方向第二版
+#### 日历月视图：A 方向第二版
 
 
 
@@ -1057,7 +1258,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 训练页深蓝主卡
+#### 训练页深蓝主卡
 
 
 
@@ -1071,7 +1272,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C12：动作详情与肌群编辑
+#### UI 批次 C12：动作详情与肌群编辑
 
 
 
@@ -1083,7 +1284,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C13：零散弹窗
+#### UI 批次 C13：零散弹窗
 
 
 
@@ -1095,7 +1296,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C14：改名、清理与深层回归
+#### UI 批次 C14：改名、清理与深层回归
 
 
 
@@ -1115,7 +1316,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C11：日期选择器
+#### UI 批次 C11：日期选择器
 
 
 
@@ -1129,7 +1330,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C10：时长滚轮与训练时钟
+#### UI 批次 C10：时长滚轮与训练时钟
 
 
 
@@ -1141,7 +1342,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C9：确认弹窗统一
+#### UI 批次 C9：确认弹窗统一
 
 
 
@@ -1157,7 +1358,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C8：深色 / 360dp / 130% 字体回归
+#### UI 批次 C8：深色 / 360dp / 130% 字体回归
 
 
 
@@ -1175,7 +1376,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C7：弹窗与表单统一
+#### UI 批次 C7：弹窗与表单统一
 
 
 
@@ -1189,7 +1390,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C6：照片详情与编辑器
+#### UI 批次 C6：照片详情与编辑器
 
 
 
@@ -1205,7 +1406,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C5：肌群图
+#### UI 批次 C5：肌群图
 
 
 
@@ -1219,7 +1420,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C4：动作库
+#### UI 批次 C4：动作库
 
 
 
@@ -1237,7 +1438,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C3：我的合并卡
+#### UI 批次 C3：我的合并卡
 
 
 
@@ -1251,7 +1452,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C3：身体资料与围度编辑
+#### UI 批次 C3：身体资料与围度编辑
 
 
 
@@ -1265,7 +1466,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## UI 批次 C2：照片
+#### UI 批次 C2：照片
 
 
 
@@ -1281,7 +1482,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 活动训练入口改为底部迷你卡
+#### 活动训练入口改为底部迷你卡
 
 
 
@@ -1303,7 +1504,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 第三阶段：日历页
+#### 第三阶段：日历页
 
 
 
@@ -1331,7 +1532,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 日历格子显示训练部位
+#### 日历格子显示训练部位
 
 
 
@@ -1355,7 +1556,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 迷你卡只显示当前动作
+#### 迷你卡只显示当前动作
 
 
 
@@ -1373,7 +1574,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 迷你卡在定时器运行时显示倒计时
+#### 迷你卡在定时器运行时显示倒计时
 
 
 
@@ -1393,7 +1594,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 计时器后台/锁屏震动提醒
+#### 计时器后台/锁屏震动提醒
 
 
 
@@ -1449,7 +1650,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 保存页删除重复的训练照片添加入口
+#### 保存页删除重复的训练照片添加入口
 
 
 
@@ -1465,7 +1666,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 日历页删除顶栏新增训练入口
+#### 日历页删除顶栏新增训练入口
 
 
 
@@ -1481,7 +1682,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 头像操作收敛到头像查看/编辑页
+#### 头像操作收敛到头像查看/编辑页
 
 
 
@@ -1511,7 +1712,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 日历选中日期：部位名与日期并排并加粗
+#### 日历选中日期：部位名与日期并排并加粗
 
 
 
@@ -1529,7 +1730,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 历史需求（都已落地）
+#### 历史需求（都已落地）
 
 
 
@@ -1591,7 +1792,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 改代码时容易踩的点
+#### 改代码时容易踩的点
 
 
 
@@ -1633,7 +1834,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 1.5.1 发版
+#### 1.5.1 发版
 
 
 
@@ -1659,7 +1860,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 1.5.2（已出可试安装包）
+#### 1.5.2（已出可试安装包）
 
 
 
@@ -1681,7 +1882,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 1.5.4 发版
+#### 1.5.4 发版
 
 
 
@@ -1707,7 +1908,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 肌群素材彻底替换（1.6.0）
+#### 肌群素材彻底替换（1.6.0）
 
 
 
@@ -1727,7 +1928,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 我的页统计图表（1.6.0）
+#### 我的页统计图表（1.6.0）
 
 
 
@@ -1743,7 +1944,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 日历滑切与每日容量（1.6.0）
+#### 日历滑切与每日容量（1.6.0）
 
 
 
@@ -1755,7 +1956,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 去解释小字（1.6.0）
+#### 去解释小字（1.6.0）
 
 
 
@@ -1765,7 +1966,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 自动本地备份（1.6.0）
+#### 自动本地备份（1.6.0）
 
 
 
@@ -1777,7 +1978,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 1.6.0 发版
+#### 1.6.0 发版
 
 
 
@@ -1793,7 +1994,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 
 
-## 1.6.1 发版
+#### 1.6.1 发版
 
 
 
@@ -1810,7 +2011,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - GitHub Release：https://github.com/Akineru/GymLog/releases/tag/v1.6.1 。
 
 
-## 1.6.2 发版
+#### 1.6.2 发版
 
 - versionCode = 22，versionName = 1.6.2（2026-11-08；tag `v1.6.2`，master 已合并 `liquid-glass-home` 全部提交）。无数据库迁移，Room 仍是 21。
 - **哑光陶瓷 + 淡蓝紫背景（本版最大改动，接手必读）**：
@@ -1831,7 +2032,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - `ReleaseNotes.kt` 顶部为 1.6.2（三节：首页全新改版 / 材质与配色焕新 / 底部导航与训练细节），已按最终形态覆盖旧文案；`ReleaseHistoryTest` 首条断言为 1.6.2。
 - 构建：debug 包已在模拟器（API 37）与实机（OnePlus PJZ110 无线调试 `adb-cdbf33ff-dx3Km2._adb-tls-connect._tcp`）验收；GitHub Release v1.6.2 未上传 APK 附件，仅 tag。无线调试配对一次后长期有效，端口会变（`adb mdns services` 可发现）。
 
-## 数据集去重（已随 1.6.3 发版）
+#### 数据集去重（已随 1.6.3 发版）
 
 动作数据集里混进了同一个动作的多个版本：`(back pov)` / `(侧面视角)` 视角版、`版本 2` 变体、重复录入、纯翻译差异（`直腿硬拉` vs `直腿 硬拉`）。已裁掉 **37 条**，`dataset_v1.json` 从 1324 条降到 **1287 条**。
 
@@ -1843,7 +2044,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - **坑**：Robolectric 的临时目录路径会把「测试类名 + 方法名」拼进去，方法名太长会超过 Windows 260 字符上限，报 `SQLiteCantOpenDatabaseException`。迁移测试的方法名和库名要短。
 - 本次**不动** `versionName` / `versionCode`，只出 debug 包验收。
 
-### 补丁：子表孤儿行（Room 23 → 24）
+##### 补丁：子表孤儿行（Room 23 → 24）
 
 22 → 23 那版迁移**漏了子表清理**。`exercise_content` / `exercise_media` / `exercise_source_map` / `exercise_muscle_tokens` / `exercise_muscles` 虽然声明了 `ON DELETE CASCADE`，但**迁移期间 Room 不开启外键约束**，级联不触发，删掉 `exercises` 行后这五张表留下了孤儿行（实测手机和模拟器各 37 / 74 / 37 / 150 / 91 行）。
 
@@ -1854,14 +2055,14 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 两台设备实测：`user_version = 24`，孤儿合计 0，动作 1381，训练组/会话数不变，2026-10-19 仍是 4 组 2495 kg。
 - 仍带「版本 2/3」字样的 16 条中，只有 `0121 杠铃 直立划船 版本 3`（孪生 0120）和 `2318 杠杆机 肩推 版本 3`（孪生 0603）是漏掉的重复 —— 上一轮正则只处理了 `v. 2`，没处理 `v. 3`；另有 `2800 / 2801` 两条「（女）」示范版。这 4 条已确认全删（见下一条）。
 
-### 后补 4 条（Room 24 → 25）
+##### 后补 4 条（Room 24 → 25）
 
 - `dataset_v1.json` 再删 4 条：`0121`、`2318`（`版本 3`）与 `2800`、`2801`（`（女）` 示范版），保留 `0120`、`0603`、`2799`、`2802`。记录数 **1287 → 1283**，媒体再删 8 个文件。
 - `RETIRED_TO_KEEPER` 扩到 41 组；`GymLogMigrations.kt` 把原来的循环抽成 `retireDatasetExercises()`，`MIGRATION_22_23` 和新增的 `MIGRATION_24_25` 共用（幂等）。已升到 24 的设备靠 25 再删一次，`GymLogDatabase` version = 25。
 - 两台设备实测：`user_version = 25`，动作 1381 → **1377**，孤儿 0，训练组/会话数不变，2026-10-19 仍 4 组 2495 kg；动作库界面显示 1287 个动作。
 - 单测 411 个通过；数据集统计常量同步为 1283 / 2418 / 2566 / 5063 / 1970。
 
-### 界面显示动作名：用 originalName（2026-11-09）
+##### 界面显示动作名：用 originalName（2026-11-09）
 
 动作名有两套：`name` 是数据集原名（`雪橇机 45° 腿举` 这种带器械/负重/姿态的），`originalName` 是剥掉这些之后的动作本体（`45°腿举`）。**给人看的标题一律用 `ExerciseEntity.originalOrName()`**（`originalName` 为空才回退 `name`），搜索、排序、去重仍然用 `name`。
 
@@ -1869,13 +2070,13 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 历史训练详情页（`GymLogApp.kt` 的训练卡片）本来就用 `originalOrName()`。
 - 仍用 `name` 的地方（统计/热图/肌群图/趋势里的动作名）**是有意的**：那些列表是按 `name` 分组和去重的，换成 `originalName` 会让同名不同器械的动作并成一行。改之前先确认分组键。
 
-### 悬浮条（2026-11-09）
+##### 悬浮条（2026-11-09）
 
 「锻炼中」`ActiveWorkoutMiniBar` 改成真正浮起来：圆角 16 → **20dp**，离底栏 **12dp**（`GymLogApp.kt` 的 `padding`：左右 16 / 上 8 / 下 12），投影用 `ceramicSurface(floatingElevation = 12.dp)`。
 
 `ceramicSurface` 新增可选参数 `floatingElevation: Dp? = null`：为空时沿用原来的贴地投影（亮色 5dp、暗色 0dp、`0x14202B40`）；传值时用该高度投影，阴影色换成 `0x4A1F2B3F`，暗色主题也给投影。**默认值不变，其他卡片不受影响。** 需要新的悬浮卡片时传这个参数，别另写一套 shadow。
 
-### 「锻炼中」悬浮条：内容穿透 + 收起（2026-11-09 二次调整）
+##### 「锻炼中」悬浮条：内容穿透 + 收起（2026-11-09 二次调整）
 
 上一次只改了间距和投影，问题没解决：内容区底部留的是「底栏 + 悬浮条」的总高度，所以内容被硬截在卡片上沿，看着像贴在底部的条块。
 
@@ -1885,7 +2086,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 新增字符串 `training_collapse` / `training_expand`。
 - 组件拆分：`ExpandedActiveWorkoutCard` / `CollapsedActiveWorkoutPill` 两个私有 composable，`ActiveWorkoutMiniBar` 只做状态切换。
 
-### 历史/日历页动作行：名字列变宽（2026-11-09 第三次调整）
+##### 历史/日历页动作行：名字列变宽（2026-11-09 第三次调整）
 
 用户在实机上看到动作名被挤成一行两个字（`引体 / 向上`），容量和动作用时都被截成 `容…` / `动作用`。
 
@@ -1895,13 +2096,13 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 只改了历史/日历页，训练详情页本来就是这个比例，没动。
 - 手机实测：`哈克深蹲`、`髋外展`、`45度一腿举` 都一行显示完整，容量和动作用时不再被截。
 
-### 设置页文案改名（2026-11-09）
+##### 设置页文案改名（2026-11-09）
 
 - 设置页顶部大类「偏好设置」→ **通用**（`preferences_title`），组内仍是外观 / 偏好 / 通知三个入口。
 - 行标题与二级页标题「训练偏好」→ **偏好**（`training_preferences_title`），说明弹窗「关于训练偏好」→ **关于偏好**（`training_preferences_help_title`）。
 - 键名没动（仍叫 `training_preferences_*`），只改文案；`values-en` 同步为 Preferences / About preferences。
 
-### 修复：休息倒计时归零后再调时长会叠加（2026-11-09）
+##### 修复：休息倒计时归零后再调时长会叠加（2026-11-09）
 
 现象：休息 2 分钟跑到 0，不按「重置」，直接按 4 次「+30 秒」再开始，通知显示「已歇 02:54 / 04:00」——总时长按 2+2 叠加了。
 
@@ -1911,7 +2112,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 单测：`WorkoutClockLogicTest` 新增两例（归零后累加、跑一半加时），全量 413 个通过。
 - 语义边界：跑到一半按 − 减到 0 之后再加，同样按「重新配置」处理；未启动时按 ± 仍然两边同步变。
 
-### 动作别名：常见叫法 + 器械别名（2026-11-09）
+##### 动作别名：常见叫法 + 器械别名（2026-11-09）
 
 需求：库里搜不到「倒蹬」「龙门架」「蝴蝶机」「夹胸」「登山机」这些本地叫法，给动作补上别名。
 
@@ -1925,7 +2126,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - **取舍**：剩下 650 条是哑铃/杠铃变式和拉伸/绕环/走路类，别名只会和名字重复或纯噪声，故意留空。另外用户把别名**删空**后，下次启动会被补回规则别名；要彻底清掉得另加标记列，暂不做。
 - 单测：`DatasetExerciseAliasesTest` 8 例 + `ExerciseCatalogImportTest.importFillsColloquialAliasesButKeepsUserOnes`（验证落库 + 不覆盖用户别名）。全量 422 通过。
 
-### 动作要点：怎么做 + 动作细节（2026-11-09）
+##### 动作要点：怎么做 + 动作细节（2026-11-09）
 
 需求：给动作库每个动作补「动作怎么做」和「动作细节」（发力方式、身体姿态、动作幅度、节奏呼吸、常见错误纠正）。
 
@@ -1942,13 +2143,13 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 测试：`ExerciseGuideTest` 12 例（步骤清洗/术语统一/上限截断/坏 JSON/卧推四段/绳索器械提示/自重节奏/部位兜底/无信息为空/数据集识别率 ≥90%/每个模式三段文案非空）。全量 434 通过。
 - 模拟器实测：`杠铃 卧推`、`绳索 下压（直臂）`、`前后 步` 三页排版正常；`前后 步` 原本被归到「有氧」给成跑步要领，已改归「弓步」。
 
-### 去掉要点页底部「自动整理」说明（2026-11-09）
+##### 去掉要点页底部「自动整理」说明（2026-11-09）
 
 - 要点页内容区下方原来有一行灰字「内容按动作模式自动整理，可在右上角「编辑资料」里改成自己的版本。」用户要求删掉。
 - 删了 `CuesTab` 里的 `autoGenerated` 判断与那段 `Text`，同步移除 `exercise_detail_cues_auto` 两个语言串。内容生成逻辑、用户编辑优先的规则都没动。
 - 编辑框 placeholder「留空则显示自动整理的内容」保留（`exercise_detail_edit_auto_hint`）。
 
-### 动作详情总览页 + 编辑弹窗改版（2026-11-09）
+##### 动作详情总览页 + 编辑弹窗改版（2026-11-09）
 
 用户觉得详情页「很粗糙」，指定 grill-me + impeccable。结论：不新增功能，只重排现有元素，沿用既有哑光陶瓷语言。
 
@@ -1967,7 +2168,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 
 - 单测 434 全通过；模拟器实测总览页与弹窗，手机已装 23:19 包（弹窗副标题已删）。
 
-## 别名编辑改成卡片
+#### 别名编辑改成卡片
 
 编辑弹窗里的别名从「逗号分隔文本框」改成卡片列表（用户给了效果图确认后实施）。
 
@@ -1983,7 +2184,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 验证：模拟器实测点＋→输入→回车连加两张卡、点×删除、点空白收起、保存后详情页三枚别名胶囊正常；单测 434 通过；手机与模拟器均已安装（23:59）。
   说明：用 `adb input keyevent 66` 走的是硬件回车，系统键盘不会自动收起；软键盘 Done 按钮的收起行为未单独验证，属于注入方式差异，与弹窗逻辑无关。
 
-## 1.6.3 发版（2026-11-10）
+#### 1.6.3 发版（2026-11-10）
 
 - versionCode = **23**，versionName = **1.6.3**，tag `v1.6.3`。Room **22 → 25**（三次迁移），数据集 **1283 条**。
 - **数据库迁移（必读）**：`MIGRATION_22_23` 删 41 条重复数据集动作并改挂训练组，`MIGRATION_23_24` 补清五张子表的孤儿行，`MIGRATION_24_25` 再退休 4 条（`版本 3` 与女版示范）。三份都调 `retireDatasetExercises()`，幂等。**迁移里不依赖 CASCADE**（Room 迁移期间外键不生效），删 `exercises` 行必须自己清子表。对照表 `data/RetiredDatasetExercises.kt` 的 `RETIRED_TO_KEEPER` 是迁移与备份导入共用的唯一来源；保留动作不在库里的极端情况不删行，避免孤儿训练组。
@@ -1995,11 +2196,11 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - `ReleaseNotes.kt` 顶部为 1.6.3（六节）；`ReleaseHistoryTest` 首条断言为 1.6.3。
 - 构建与发布：仓库**没有 signingConfig**，`assembleRelease` 产出的是未签名包，实际安装/公开分发用 `:app:assembleDebug` 的 debug 包（`GymLog-1.6.3.apk`，约 165 MB，附在 GitHub Release `v1.6.3` 下）。发版脚本顺序：改版本号 → ReleaseNotes + 断言 → README 版本 → 本文件 → `testDebugUnitTest` → `assembleDebug` → 提交 + tag + push → `gh release create` → `adb install -r`。
 
-## 1.6.3 的 Release 正文
+#### 1.6.3 的 Release 正文
 
 与 `ReleaseNotes.kt` 六节同源（动作库瘦身与更名 / 搜得到本地叫法 / 动作要点 / 动作详情页改版 / 训练与记录 / 修复与其他），末尾补一行版本与迁移信息。
 
-## 肌群热力图从统计页挪到训练页（2026-11-10）
+#### 肌群热力图从统计页挪到训练页（2026-11-10）
 
 用户要求把训练热力图放到训练页、「今天练什么？」卡片下面。
 
@@ -2009,7 +2210,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 组件本身（`ui/progress/MuscleHeatmapCard.kt`）没改，仍是 `internal`：同模块跨包可用，`ui.train` 直接引用即可。
 - 验证：模拟器实测顺序为「今天练什么？→ 肌群训练热力图 → 动作库 → 训练计时器」；点肌肉弹出底部详情（臀大肌 / 1 课次 / 1 动作 / 1 组 / 最近一次 11月8日 / 杠铃 硬拉·主要肌群）；周/月切换后日期区间与颜色同步变化。
 
-## 肌群热力图恢复分段（2026-11-10）
+#### 肌群热力图恢复分段（2026-11-10）
 
 热力图分段从「最近一周 / 最近一月」扩成三段，第三段是**恢复**：同一组人体图按恢复状态着色，点肌肉看恢复信息。
 
@@ -2029,7 +2230,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 单测：`MuscleHeatLogicTest` 新增 7 例（大肌群第 3 天边界、次要减半、主次混合按主练、STALE 第 14/15 天边界、从未练过不入表、未知 id 按大肌群、`latestSessionStats` 只留最近一天）。全量 441 通过。
 - 模拟器实测（最终黄色版）：三段可切换；恢复段呈现黄（臀大肌）/ 绿（腘绳肌、竖脊肌、肱二头）/ 灰（背阔肌、斜方肌、小腿）/ 无色（未练过）；点臀大肌显示「恢复中 · 上次训练 11月8日 · 预计恢复 11月11日 · 杠铃 硬拉·主要肌群」，点背阔肌显示「久未训练 · 10月20日」；切回最近一周红热力与日期区间都复原。
 
-## 动作库：新增自定义动作弹窗（2026-11-10 重做）
+#### 动作库：新增自定义动作弹窗（2026-11-10 重做）
 
 - 文件：`ui/exercise/ExerciseLibraryScreen.kt` 的 `AddExerciseDialog`。
 - **为什么要改**：原来是「输入框 + 身体部位 10 个 chip + 器械 20 个 chip + 肌群选择」全塞进一个 `heightIn(max=420dp)` 的滚动区，器械 chip 就有 5 行，肌群选择被挤到滚动区外——用户打开弹窗根本看不到「这个动作练哪里」这一项，以为填完名称/部位/器械就结束了。
@@ -2043,14 +2244,14 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - **重量模式没动**：`onConfirm(..., WeightMode.WEIGHTED, ...)` 仍写死默认值。这只是**默认**，训练时每组仍可切三种模式，所以不需要在新增表单里加选项（用户确认过这点）。
 - 单测全量 441 通过；模拟器实测：一屏可见全部字段、器械选「哑铃」回填、肌群选 1 个后行上显示蓝色「已选 1」、填名称后保存按钮由灰变实心蓝。
 
-## 数据集名称：清掉「版本 2」残留（2026-11-10）
+#### 数据集名称：清掉「版本 2」残留（2026-11-10）
 
 - 问题：动作库卡片显示 `exercises.name`（原始名），这条数据源里带抓取残留「版本 2」；详情页显示 `originalName`（清洗名），两处不一致。
 - 处理：`dataset_v1.json` 里 14 条名字删掉「版本 N」后缀（只删后缀，器械词、括号、空格一律不动）。已入库的行靠 `DatasetVersionSuffixCleaner` 在导入结束后就地修正 `name` + `originalName`，不用重装。
 - 只对齐「绳索 下压 (直臂)」这一条：`ExerciseNameCleaner.OVERRIDES` 加 `"绳索 下压 (直臂)" -> 同名`，让它两处都不删器械词。其余 1200+ 条仍走原来的清洗规则。
 - **踩坑**：不要写「按 cleaner 全量重算 originalName」的迁移——那会把老库里所有显示名都刷新一遍（还顺手删器械词），超出需求。只处理名字里带版本号的行即可。
 
-## 首页统计列宽（2026-11-10）
+#### 首页统计列宽（2026-11-10）
 
 - 现象：上方「本月训练时长」卡的「训练容量」在六七位数时，右侧 `kg` 被列宽裁掉；下方「今日训练」卡更糟，整串省略成 `7,40…`。
 - 原因：三列都是 `weight(1f)`（各 1/3），每列约 100dp；21sp 数字只能装 6 位 + 千分位。`StatColumn` 里数字没有收缩规则，`kg` 又是固定宽度，超宽时整行溢出被 clip。
@@ -2058,14 +2259,14 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 兜底：`statValueFontSize()` 按字符串长度降字号（≥9 位 19sp / ≥11 位 16sp），数字再加 `weight(1f, fill = false)`，保证单位永远有位置。常规数值字号不变。
 - 已验证：月视图 `11,287 kg`、今日 `7,400 kg` 均完整显示；单测 448 全通过。
 
-## 1.6.4 发版（2026-11-10）
+#### 1.6.4 发版（2026-11-10）
 
 - `versionCode 24` / `versionName 1.6.4`，Room 未变（无迁移）。
 - 公告（`ReleaseNotes.kt`）只写两节：训练页（热力图搬家 + 恢复分段）、界面与修复（容量 KG 裁切、说明弹窗、新增动作弹窗、版本号后缀）。用户要求「简单一点」，别再写长条目。
 - 发布：提交 `5eb282c` → tag `v1.6.4` → `gh release create` 带 `GymLog-1.6.4.apk`（debug 包改名，171MB，Release 的包仍是未签名 build）。
 - 本次推送网络正常（之前代理 7897 不通的问题已自行恢复）。
 
-## 身体数据页：训练肌群 → 肌群训练热力图（2026-11-11）
+#### 身体数据页：训练肌群 → 肌群训练热力图（2026-11-11）
 
 - 文件：`ui/body/BodyFigureCard.kt`（重写）、`ui/body/BodyRecordScreen.kt`、`ui/GymLogApp.kt`、`strings.xml`、`ui/progress/MuscleHeatmapCard.kt`（只改可见性）。
 - 需求：身体数据页第二个 chip 由「训练肌群」改名「肌群训练热力图」（`girth_mode_muscle`），下面加三段切换 最近一周 / 最近一月 / 恢复，默认最近一周。
@@ -2078,7 +2279,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 验证（模拟器 emulator-5554）：三段都对（周=浅红、月=深红、恢复=黄/绿/灰），恢复段「臀大肌 已恢复 · 上次训练 11月8日 · 预计恢复 11月11日」，背部/小腿灰；切回「身体数据」围度标注与笔都正常；单测 446 全通过。
 - 注意：真实机 360dp 上 chip 行「身体数据 | 肌群训练热力图」+ 笔仍放得下，不用缩写。
 
-## 身体数据热力图卡片：正/背换到右上角圆圈，三段搬到图下（2026-11-11）
+#### 身体数据热力图卡片：正/背换到右上角圆圈，三段搬到图下（2026-11-11）
 
 - 需求（用户给的顺序）：两个 chip 间距加大；「最近一周 / 最近一月 / 恢复」三段搬到原来「正面 / 背面」那个位置（图下方）；正/背改成右上角一个小圆圈，只显示「正」或「背」一个字。
 - 结构（`ui/body/BodyFigureCard.kt`）：
@@ -2090,7 +2291,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 验证（模拟器 emulator-5554）：chip 间距变宽、右上角「正」→ 点一下切背面且变「背」、图下三段撑满整行 + 日期居中一行；点肌群照常弹 sheet；切回「身体数据」铅笔与围度标注正常；深色模式对比度 OK（`primary` 深色是 #8AB4FF，配 `surfaceVariant` 深灰）。
 - 只动这一张卡；训练页的 `MuscleHeatmapCard` 和详情 sheet 未改。
 
-## 空训练页：加一颗「取消训练」（2026-11-13）
+#### 空训练页：加一颗「取消训练」（2026-11-13）
 
 - 需求：训练页还没有任何动作时（`EmptyTrainingState`），在「+ 添加动作」下面加「取消训练」，行为和完成页那颗完全一致。
 - 改动（`ui/session/SessionEditorScreen.kt`，4 处）：
@@ -2100,7 +2301,7 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 不显示的位置：只要 `state.exercises` 非空，空状态整块不渲染，这颗按钮自然消失（那部分区域已经被动作卡占满）。
 - 验证（模拟器 emulator-5554）：空状态显示红色「取消训练」→ 点开「取消这次训练？/ 取消后数据不会保留」→ 确认后回到训练首屏；再进训练计时从 00:00:0x 重新开始（草稿确实被清，`draftStore.clear()` 生效）。加一个动作后空状态消失、`完成` 页那颗「取消训练」确认框与之前一致。
 
-## 负重片模式（第 4 种负重模式，2026-11-13）
+#### 负重片模式（第 4 种负重模式，2026-11-13）
 
 - 需求：负重模式里加「负重片」，模拟往杠铃上插真实配重片并自动算总重量；规格查 fitness-knowledge 知识库（库里其实只有训练原则/动作/解剖/营养，**没有器材规格**，所以按通用公制自定，已跟用户确认）。
 - 规格（`data/PlateLogic.kt`）：杆 `20 奥杆 / 15 女杆 / 10 短杆 / 0 无杆`；片 `25/20/15/10/5/2.5/1.25/0.5`（用户要求加 0.5）。左右对称，总重 = 杆重 + 每侧片重 × 2。
@@ -2114,14 +2315,14 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 已保存场次再编辑的取舍：库里只有总重量，插片明细找不回，`toDraft()` 把「总重当成杆重、片为空」，所以数字一定对得上（弹窗显示“杆 70 · 每侧 0”，再挑杆/加片即可），不会静默改值。
 - 验证（模拟器 emulator-5554）：负重片进模式后格子 20；插 25+15 → 100（杆 20 · 每侧 40），点片卸下 → 70；勾选后容量 1,400 kg；保存后首页/今日记录一致；重启 App 草稿还原为 70 + 已插 25；唯一单测 `PlateLogicTest`（8 条）+ 全量单测通过。
 
-## 术语改名：负重片 → 配重片（2026-11-13）
+#### 术语改名：负重片 → 配重片（2026-11-13）
 
 - 用户要求把第 4 种负重模式的名字从「负重片」改成「配重片」。
 - 唯一影响界面的地方是 `data/WeightMode.kt` 的 `PLATE("配重片")`（组行下拉、插片弹窗标题都读这个 label）。枚举名 `PLATE`、存储值、数据库字段一律没动，**旧数据/旧草稿/旧备份完全兼容**。
 - 顺带把几处代码注释里的「负重片」也统一成「配重片」，避免以后读代码时两种叫法混用。
 - 本文件上面几节是改名前的历史记录，里面的「负重片」就是现在的「配重片」。
 
-## 配重片：片加宽 + 片上数字 + W杆 + 自定义杆（2026-11-13）
+#### 配重片：片加宽 + 片上数字 + W杆 + 自定义杆（2026-11-13）
 
 - 需求：片子太窄，加宽；片身显示重量数字（2.5、15 这种）；杆里新增 W 杆（用户确认 10 kg）；再加一个「自定义」杆重，用户自己填。
 - 杆从「按 kg 记」改成「按类型记」：新增 `data/PlateLogic.kt` 里的 `enum class PlateBar(labelZh, kg)`，档位 `奥杆 20 / 女杆 15 / W杆 10 / 短杆 10 / 无杆 0 / 自定义`。短杆和 W 杆同为 10 kg，所以必须靠类型区分，否则两颗会同时高亮（用户选的「两个都留，另存杆类型」）。
@@ -2135,20 +2336,20 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
   - 杆改成 6 段（`PlateBar.OPTIONS`），点「自定义」弹 `CustomBarDialog`（数字输入 + kg 后缀），确认后该段显示填的数值。
 - 验证（模拟器 emulator-5554）：插 25/15/2.5 → 105 kg，片上数字清楚；W 杆 → 95 kg（杆 10）；自定义 22.5 → 107.5 kg，段位显示 22.5；杀进程重开草稿还原为 22.5 + 已插三片；插 9 片/侧整排自动缩、数字仍可读；`PlateLogicTest` 13 条通过。
 
-## 配重片：片宽回调一档（2026-11-13）
+#### 配重片：片宽回调一档（2026-11-13）
 
 - 用户反馈加宽后偏宽，想「比第一版宽、比刚才窄」，便于展示更多片。`plateWidth()` 现在为：25→22dp、20→20、15→18、10→17、5→15、2.5→14、1.25→15、其余 14（第一版是 25→13 / 20→11 / 15→10 / 10→8 / 5→7，那版数字放不下，别回退到那个区间）。
 - 片上数字显示阈值从 `width >= 15.dp` 放宽到 `>= 13.dp`；「1.25」这类 4 字符标签自动降到 7sp（`label.length >= 4`），其余仍 8sp。
 - 验证（模拟器 emulator-5554）：一片 25/20/15/10/5/2.5/1.25 各一，7 片/侧共 177.5 kg，数字全部完整可见；加到 12 片/侧自动等比缩、不溢出、杆仍可见；清空后回到 20 kg / 400 kg。
 
-## 训练页有动作时也加「取消训练」入口（2026-11-13）
+#### 训练页有动作时也加「取消训练」入口（2026-11-13）
 
 - 需求：已添加动作的训练页，在「添加动作」按钮下面也要有一个取消训练入口，效果和空训练页那颗一样。
 - 实现：`TrainingSessionPage` 里 `state.exercises.isNotEmpty()` 的那个 item 从「只有添加动作按钮」改成 `Column { GymLogSecondaryButton(添加动作); TextButton(取消训练/删除训练, 红色, padding top 4dp) }`。`onDiscard` 本来就已经从 `SessionEditorScreen` 传到 `TrainingSessionPage`（原来只给空状态用），所以点它走的是同一个 `confirmDelete` 确认弹窗，不需要新增回调。
 - 文案沿用同一套判断：`state.sessionId == null` → `training_discard`（取消训练），否则 `training_delete`（删除训练）。所以**新建还没保存的训练显示「取消训练」，已经存过库、从首页/日历重新进来编辑的训练显示「删除训练」**，和空训练页、完成页三处完全一致。
 - 验证（模拟器 emulator-5554）：进已保存的训练 → 「添加动作」下方出现红色文字按钮，点击弹出「删除这次训练？」确认框（继续训练 / 删除训练），点「继续训练」回到训练页；全量单测通过。
 
-## 折叠动作卡片「全部组做完就变绿」（2026-11-13）
+#### 折叠动作卡片「全部组做完就变绿」（2026-11-13）
 
 - 需求：一个动作里的组都勾完，收起后的卡片外面要显示绿色。
 - **顺手修掉一个隐藏 bug**：`CollapsedExerciseCard` 原来用 `GymLogCard(containerColor = ...)` 传绿色，但 1.6.2 的陶瓷材质重构后 `GymLogCard` 固定画白色渐变、把 `containerColor` / `border` 参数忽略了 —— 所以那套完成态配色从 1.6.2 起**从来没显示出来过**，卡片永远是白的。
@@ -2157,3 +2358,32 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 只有收起后的卡片变绿，展开的编辑卡保持白底（用户确认）。
 - 颜色没动：浅色 `#E6F4EA` 底 + `#81C784` 边 + `#2E7D32` 副标题，深色 `#1B3A2A` 底 + `#A5D6A7` 字。
 - 验证（模拟器 emulator-5554）：1 组勾完收起 → 绿卡；再加一组不勾收起 → 回白卡；两组都勾 → 绿卡且右侧显示两组；切 `cmd uimode night yes` 深色下绿卡文字对比度正常；全量单测通过。debug 包已装模拟器 + 实机（一加 PJZ110）。
+
+---
+
+## 第三部分：本次会话新增开发记录（2026-11-26，原文之后）
+
+> 本部分是原 `airead.md` 完成之后的工作，按时间顺序追加。原文已有的历史需求、发版记录、配重片初版条目保留在第二部分，不在此重复。
+
+### 配重片完善与持久化（2026-11-26，commit `a2ef5e7`）
+
+> 第二部分「负重片模式（第 4 种负重模式）」「术语改名」「片加宽 + W杆 + 自定义杆」「片宽回调一档」等条目是配重片初版设计，其中「只存总重量、不加数据库字段、不做 Room 迁移、不改备份格式」的决策**已被本节取代**。当前实现以本节 + 第一部分为准。
+
+- 用户确认三项：插片明细持久化、首次进入配重片按当前重量反推、删除死资源 `plate_open`。随后追加备份格式升级。
+- **插片明细持久化（Room 25 → 26）**：`workout_sets` 增三列 `plateBarId`（TEXT）/ `plateBarCustomKg`（REAL）/ `platePerSideText`（TEXT，逗号文本），全部可空。`MIGRATION_25_26` 带 `PRAGMA table_info` 存在性检查、可重复执行；旧组不回填、不重算 PR。
+- 重量口径不变：`weightKg` 仍是「杆 + 每侧片 × 2」的唯一总重，容量/PR/统计不受影响。链路：`SessionSetDraft` 三可选字段 → `WorkoutRepository.saveSession` 只对 PLATE 组写列（非 PLATE 一律 NULL）→ `toDraft()` 优先读明细，读不到才回退 `PlateLogic.barForTotal` 按总重反推杆。
+- **首次进入反推**：`SessionEditorViewModel.changeMode()` 切到配重片时，若该组未插过片，把已填重量当总重反推杆型（填 60 → 自定义杆 60 · 每侧 0，不再冲成空杆 20）；已插过片则沿用原杆+片。
+- **备份格式 v2 → v3**：`BackupCodec.VERSION = 3`，sets 新增可选键 `plateBarId` / `plateBarCustomKg` / `platePerSideKg` 数组。v1/v2 老备份仍能导入（缺键=无明细，重量不变，有测试）；反向不成立——新备份在 1.6.4 旧版上判 `UNSUPPORTED`。自动本地备份也变 v3，只有新版本能读。
+- 配套：7 个迁移测试的显式迁移列表补 `MIGRATION_25_26`；新增 `Migration25To26Test`（2）、`PlateSetPersistenceTest`（3）、`PlateLogicTest` +3、`BackupRoundTripTest` +1（v3 往返 + v2 兼容）；`PlateLogic` 新增 `barForTotal()` / `fromIdOrNull()` / 明细编解码。
+- 验证：`:app:compileDebugUnitTestKotlin` 通过，全量单测 **90 类 / 472 用例 / 0 失败**。模拟器 `Pixel_10_Pro_XL`（1344×2992）做过初版全流程 + 草稿杀进程恢复 + 保存后历史/容量/PR + 重开编辑 + 切回普通重量，共 40 张截图；**持久化与首次反推两项只有单测与编译保证，未跑 UI**。
+- 该提交已推送 GitHub master（`a2ef5e7`），未升版本号、未打包、未发版。
+- 推送注记：环境默认代理 `127.0.0.1:14562` 访问 GitHub 会 SSL 握手失败，本机代理 `127.0.0.1:7897` 可用；用 `env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY git -c http.proxy=http://127.0.0.1:7897 -c https.proxy=http://127.0.0.1:7897 push origin master`，不改全局配置。
+
+### 本次文档迁移（2026-11-26）
+
+- 把原 `airead.md`（2159 行 / 187,747 字节）升级改名为 `AGENTS.md`，作为项目统一 AI Agent 指南与长期知识库。
+- 原文备份留在项目外：`C:\Users\75192\AndroidStudioProjects\GymLog-backups\airead.md.bak-pre-agents-20261126-232839`，项目内不保留第二份重复文档。
+- 迁移结构：第一部分「AI Agent 必读指南」（11 小节，含当前状态、技术栈、架构、硬约束、迁移/测试规范、工作流程、文档更新规则、过时信息对照）；第二部分「详细知识库」原文 2159 行完整并入，未删减任何段落；第三部分追加本次会话新增记录。
+- 过时信息不删除，就地列入第一部分第 11 节对照表：版本、Room 版本、备份格式、负重模式数量、「只存总重量」的初版决策、字体与材质等。
+- README.md 中两处 `airead.md` 引用改为 `AGENTS.md`。
+- 本次仅改文档，未改任何业务代码、数据库、Gradle、依赖、UI 或资源文件。

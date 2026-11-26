@@ -47,7 +47,7 @@ data class WorkoutClockDisplay(
      *
      * **两种模式都是「向上走」**：`base = now - 已走过`，SystemUI 自己去加。
      * 倒计时不再用 `countDown=true` —— 那个模式越过零点没有下限，会一路走成 `-00:46`，
-     * 而冻结进程的国产 ROM 上没法在零点重投一次去纠正（见 airead）。
+     * 而冻结进程的国产 ROM 上没法在零点重投一次去纠正（见 AGENTS.md）。
      * 改成「已歇 x / 目标」后数字只增不减，任何时刻都不会出现负数，也不再需要在零点唤醒 App。
      */
     fun chronometerSpec(nowElapsedRealtime: Long): WorkoutClockChronometer? {

@@ -625,7 +625,7 @@ private fun StatColumn(
 
 /**
  * 三列统计的宽度分配：天数和组数最多两三位，让出宽度给「训练容量」（六七位数）。
- * 等比分配时容量列会被裁掉单位，见 airead「首页统计列宽」。
+ * 等比分配时容量列会被裁掉单位，见 AGENTS.md「首页统计列宽」。
  */
 private const val STAT_WEIGHT_NARROW = 0.8f
 private const val STAT_WEIGHT_WIDE = 1.4f

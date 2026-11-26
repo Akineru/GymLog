@@ -112,7 +112,7 @@ app/src/main/assets/exercises/             动作数据集、缩略图与 GIF �
 app/src/main/assets/muscle_masks/          男 / 女、正 / 背肌肉遮罩
 app/src/main/res/                          图标、底图与中文文案
 app/src/test/                              逻辑与数据库迁移单元测试
-airead.md                                  详细开发与接手说明（中文）
+AGENTS.md                                  AI Agent 开发指南与长期知识库（中文，含完整数据模型与历史记录）
 ```
 
 依赖方向：界面 → Repository → Dao；容量、成绩、日历上色、首页汇总等算法集中在 `data/`，便于单测。
@@ -135,7 +135,7 @@ airead.md                                  详细开发与接手说明（中文�
 
 ## 参与开发
 
-改动前请先看仓库内的 [`airead.md`](airead.md)（中文，含完整数据模型、历史需求与易踩的坑）。几条硬约束：
+改动前请先看仓库内的 [`AGENTS.md`](AGENTS.md)（中文，项目统一的 AI Agent 开发指南与长期知识库，含完整数据模型、历史需求与易踩的坑）。几条硬约束：
 
 - 数据库升级只走 Room Migration，禁止破坏性迁移，禁止为了改表清掉用户数据。
 - 备份格式只能新增可选字段，旧备份必须仍可导入；照片墙永远不进备份。
