@@ -112,7 +112,9 @@ app/src/main/assets/exercises/             动作数据集、缩略图与 GIF �
 app/src/main/assets/muscle_masks/          男 / 女、正 / 背肌肉遮罩
 app/src/main/res/                          图标、底图与中文文案
 app/src/test/                              逻辑与数据库迁移单元测试
-AGENTS.md                                  AI Agent 开发指南与长期知识库（中文，含完整数据模型与历史记录）
+AGENTS.md                                  AI Agent 开发入口（当前状态、约束、工作流程）
+docs/                                      按主题拆分的开发文档（状态 / 架构 / 数据库 / 业务规则 / 功能 / 变更史）
+airead-archive.md                          完整历史归档（原 airead.md 原文，排查旧问题时才读）
 ```
 
 依赖方向：界面 → Repository → Dao；容量、成绩、日历上色、首页汇总等算法集中在 `data/`，便于单测。
@@ -135,7 +137,19 @@ AGENTS.md                                  AI Agent 开发指南与长期知识�
 
 ## 参与开发
 
-改动前请先看仓库内的 [`AGENTS.md`](AGENTS.md)（中文，项目统一的 AI Agent 开发指南与长期知识库，含完整数据模型、历史需求与易踩的坑）。几条硬约束：
+改动前请先看仓库内的 [`AGENTS.md`](AGENTS.md)（中文，AI Agent 开发入口，含当前状态、硬约束与工作流程），再按任务需要读对应主题文档：
+
+| 任务 | 文档 |
+| --- | --- |
+| 数据库 / 迁移 / 备份恢复 | [docs/database.md](docs/database.md) |
+| 重量 / 配重片 / PR / 草稿 / 计时 / 日历上色 | [docs/business-rules.md](docs/business-rules.md) |
+| 页面 / 导航 / 模块结构 | [docs/architecture.md](docs/architecture.md) |
+| 具体功能实现 | [docs/features.md](docs/features.md) |
+| 当前版本 / 已知问题 | [docs/project-status.md](docs/project-status.md) |
+| 版本历史 / 技术决策 | [docs/changelog.md](docs/changelog.md) |
+| 历史原文（平时不需读） | [airead-archive.md](airead-archive.md) |
+
+几条硬约束：
 
 - 数据库升级只走 Room Migration，禁止破坏性迁移，禁止为了改表清掉用户数据。
 - 备份格式只能新增可选字段，旧备份必须仍可导入；照片墙永远不进备份。
