@@ -74,9 +74,11 @@ import com.example.gymlog.ui.theme.ceramicSurface
 import com.example.gymlog.data.BodyMeasurementEntity
 import com.example.gymlog.data.BodyMetrics
 import com.example.gymlog.data.Gender
+import com.example.gymlog.data.MuscleHeatRange
 import com.example.gymlog.data.TrendLogic
 import com.example.gymlog.data.TrendPoint
 import com.example.gymlog.data.WeightLogic
+import com.example.gymlog.ui.progress.MuscleHeatUiState
 import com.example.gymlog.ui.stats.BodyTrendMetric
 import com.example.gymlog.ui.stats.TrendChart
 import com.example.gymlog.ui.stats.quantity
@@ -99,7 +101,8 @@ private val dateTimeFormatter: DateTimeFormatter =
 @Composable
 fun BodyRecordScreen(
     viewModel: BodyRecordViewModel,
-    muscleHighlights: List<com.example.gymlog.data.MuscleHighlight>,
+    heat: MuscleHeatUiState,
+    onHeatRange: (MuscleHeatRange) -> Unit,
     onBack: () -> Unit,
     onOpenMuscleMap: () -> Unit,
 ) {
@@ -124,7 +127,8 @@ fun BodyRecordScreen(
         )
         else -> BodyRecordOverview(
             viewModel = viewModel,
-            muscleHighlights = muscleHighlights,
+            heat = heat,
+            onHeatRange = onHeatRange,
             onBack = onBack,
             onOpenMuscleMap = onOpenMuscleMap,
             onOpenHistory = { showingHistory = true },
@@ -144,7 +148,8 @@ fun BodyRecordScreen(
 @Composable
 private fun BodyRecordOverview(
     viewModel: BodyRecordViewModel,
-    muscleHighlights: List<com.example.gymlog.data.MuscleHighlight>,
+    heat: MuscleHeatUiState,
+    onHeatRange: (MuscleHeatRange) -> Unit,
     onBack: () -> Unit,
     onOpenMuscleMap: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -188,7 +193,8 @@ private fun BodyRecordOverview(
             item {
                 BodyFigureCard(
                     state = state,
-                    highlights = muscleHighlights,
+                    heat = heat,
+                    onHeatRange = onHeatRange,
                     onEditGirths = onEditGirths,
                 )
             }

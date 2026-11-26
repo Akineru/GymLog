@@ -7,13 +7,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -98,11 +98,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gymlog.R
 import com.example.gymlog.data.ExerciseClassification
 import com.example.gymlog.data.ExerciseMediaView
+import com.example.gymlog.data.PlateBar
+import com.example.gymlog.data.PlateLogic
 import com.example.gymlog.data.TimerAlerts
 import com.example.gymlog.data.TrainingTimerLogic
 import com.example.gymlog.data.WeightLogic
@@ -112,8 +116,10 @@ import com.example.gymlog.data.originalOrName
 import com.example.gymlog.ui.exercise.ExerciseThumbnail
 import com.example.gymlog.ui.theme.GymLogActionButton
 import com.example.gymlog.ui.theme.GymLogCard
+import com.example.gymlog.ui.theme.GymLogRadii
 import com.example.gymlog.ui.theme.GymLogSecondaryButton
 import com.example.gymlog.ui.theme.GymLogSpacing
+import com.example.gymlog.ui.theme.ceramicSurface
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -144,6 +150,8 @@ fun SessionEditorScreen(
     var clockWasRunning by remember { mutableStateOf(false) }
     var showWeightDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // 正在编辑配重片的组：(动作草稿 id, 组 id)
+    var plateTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
@@ -184,6 +192,7 @@ fun SessionEditorScreen(
             exerciseMedia = exerciseMedia,
             onBack = onBack,
             onFinish = viewModel::finish,
+            onDiscard = { confirmDelete = true },
             onEditDuration = {
                 viewModel.pauseTotalTimer()
                 showTotalEditor = true
@@ -199,8 +208,34 @@ fun SessionEditorScreen(
             onToggleSet = viewModel::toggleSetCompleted,
             onToggleExerciseCollapsed = viewModel::toggleExerciseCollapsed,
             onFinishExercise = viewModel::finishExercise,
+            onOpenPlates = { exerciseId, setId -> plateTarget = exerciseId to setId },
             modifier = Modifier.imePadding(),
         )
+    }
+
+    val plateEditing = plateTarget
+    if (plateEditing != null) {
+        val set = state.exercises
+            .firstOrNull { it.id == plateEditing.first }
+            ?.sets
+            ?.firstOrNull { it.id == plateEditing.second }
+        if (set != null) {
+            PlateSheet(
+                bar = set.plateBar,
+                customBarKg = set.plateBarCustomKg,
+                perSide = set.platePerSideKg,
+                onChange = { bar, customKg, plates ->
+                    viewModel.updatePlates(
+                        plateEditing.first,
+                        plateEditing.second,
+                        bar,
+                        customKg,
+                        plates,
+                    )
+                },
+                onDismiss = { plateTarget = null },
+            )
+        }
     }
 
     if (showWeightDialog) {
@@ -349,6 +384,7 @@ private fun TrainingSessionPage(
     exerciseMedia: Map<String, ExerciseMediaView>,
     onBack: () -> Unit,
     onFinish: () -> Unit,
+    onDiscard: () -> Unit,
     onEditDuration: () -> Unit,
     onOpenClock: () -> Unit,
     onAddExercise: () -> Unit,
@@ -361,6 +397,7 @@ private fun TrainingSessionPage(
     onToggleSet: (String, String) -> Unit,
     onToggleExerciseCollapsed: (String) -> Unit,
     onFinishExercise: (String) -> Unit,
+    onOpenPlates: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pendingRemove by remember { mutableStateOf<DraftExerciseUi?>(null) }
@@ -383,7 +420,11 @@ private fun TrainingSessionPage(
             ) {
                 if (state.exercises.isEmpty()) {
                     item {
-                        EmptyTrainingState(onAddExercise)
+                        EmptyTrainingState(
+                            isNewSession = state.sessionId == null,
+                            onAddExercise = onAddExercise,
+                            onDiscard = onDiscard,
+                        )
                     }
                 }
                 items(state.exercises, key = { it.id }) { exercise ->
@@ -397,6 +438,7 @@ private fun TrainingSessionPage(
                         onChangeMode = { setId, mode -> onChangeMode(exercise.id, setId, mode) },
                         onUpdateSet = { setId, transform -> onUpdateSet(exercise.id, setId, transform) },
                         onToggleSet = { setId -> onToggleSet(exercise.id, setId) },
+                        onOpenPlateSheet = { setId -> onOpenPlates(exercise.id, setId) },
                         onRequestBodyWeight = onRequestBodyWeight,
                         onToggleExpanded = { onToggleExerciseCollapsed(exercise.id) },
                         onFinishExercise = { onFinishExercise(exercise.id) },
@@ -405,11 +447,31 @@ private fun TrainingSessionPage(
                 }
                 if (state.exercises.isNotEmpty()) {
                     item {
-                        GymLogSecondaryButton(
-                            text = stringResource(R.string.training_add_exercise),
-                            onClick = onAddExercise,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Column {
+                            GymLogSecondaryButton(
+                                text = stringResource(R.string.training_add_exercise),
+                                onClick = onAddExercise,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            // 和空训练页、完成页那颗同一套：红色文字按钮 + 同一个确认弹窗
+                            TextButton(
+                                onClick = onDiscard,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (state.sessionId == null) {
+                                            R.string.training_discard
+                                        } else {
+                                            R.string.training_delete
+                                        },
+                                    ),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
                     }
                 }
                 state.errorMessage?.let { message ->
@@ -617,7 +679,11 @@ private fun SaveSectionHeader(title: String, optional: Boolean) {
 }
 
 @Composable
-private fun EmptyTrainingState(onAddExercise: () -> Unit) {
+private fun EmptyTrainingState(
+    isNewSession: Boolean,
+    onAddExercise: () -> Unit,
+    onDiscard: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -647,6 +713,20 @@ private fun EmptyTrainingState(onAddExercise: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             leadingIcon = Icons.Filled.Add,
         )
+        // 和完成页那颗「取消训练」同一套：红色文字按钮 + 确认弹窗
+        TextButton(
+            onClick = onDiscard,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+        ) {
+            Text(
+                stringResource(
+                    if (isNewSession) R.string.training_discard else R.string.training_delete,
+                ),
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
     }
 }
 
@@ -665,25 +745,26 @@ private fun CollapsedExerciseCard(
             "${WeightLogic.displaySet(draftWeightKg(set, bodyWeightKg))}×${set.repsText}"
         }
     val hidden = item.sets.count { it.completed } > 6
-    val finished = item.completedAtMillis != null || item.durationMillis != null
+    // 组全部勾完就算这个动作做完了（不用先点「完成动作」）；之后再加一组没勾，绿色会自动消失
+    val finished = item.sets.isNotEmpty() && item.sets.all { it.completed }
     val dark = isSystemInDarkTheme()
     val finishedBackground = if (dark) Color(0xFF1B3A2A) else Color(0xFFE6F4EA)
     val finishedBorder = Color(0xFF81C784)
     val finishedInk = if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
-    GymLogCard(
-        modifier = Modifier
+    val shape = RoundedCornerShape(GymLogRadii.card)
+    // GymLogCard 现在固定画白色陶瓷，容器色参数被忽略，所以完成态这里自己铺绿底
+    val surface = if (finished) {
+        Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        containerColor = if (finished) {
-            finishedBackground
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
-        },
-        border = BorderStroke(
-            1.dp,
-            if (finished) finishedBorder else MaterialTheme.colorScheme.outlineVariant,
-        ),
-    ) {
+            .clip(shape)
+            .background(finishedBackground)
+            .border(1.dp, finishedBorder, shape)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .ceramicSurface(shape)
+    }
+    Column(modifier = surface.clickable(onClick = onClick)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -781,6 +862,7 @@ private fun ExerciseBlock(
     onChangeMode: (String, WeightMode) -> Unit,
     onUpdateSet: (String, (DraftSetUi) -> DraftSetUi) -> Unit,
     onToggleSet: (String) -> Unit,
+    onOpenPlateSheet: (String) -> Unit,
     onRequestBodyWeight: () -> Unit,
     onToggleExpanded: () -> Unit,
     onFinishExercise: () -> Unit,
@@ -853,6 +935,7 @@ private fun ExerciseBlock(
                     bodyWeightKg = bodyWeightKg,
                     onChangeMode = { onChangeMode(set.id, it) },
                     onUpdate = { onUpdateSet(set.id, it) },
+                    onOpenPlates = { onOpenPlateSheet(set.id) },
                     onToggle = { onToggleSet(set.id) },
                     onRemove = { onRemoveSet(set.id) },
                     onRequestBodyWeight = onRequestBodyWeight,
@@ -926,6 +1009,7 @@ private fun SetRow(
     bodyWeightKg: Double,
     onChangeMode: (WeightMode) -> Unit,
     onUpdate: ((DraftSetUi) -> DraftSetUi) -> Unit,
+    onOpenPlates: () -> Unit,
     onToggle: () -> Unit,
     onRemove: () -> Unit,
     onRequestBodyWeight: () -> Unit,
@@ -940,6 +1024,7 @@ private fun SetRow(
         WeightMode.WEIGHTED -> set.normalKgText
         WeightMode.BODYWEIGHT_PLUS -> set.extraKgText
         WeightMode.BODYWEIGHT -> if (bodyWeightKg > 0.0) WeightLogic.formatKg(bodyWeightKg) else ""
+        WeightMode.PLATE -> set.normalKgText
     }
     val weightEnabled = set.mode != WeightMode.BODYWEIGHT
     Row(
@@ -1003,44 +1088,75 @@ private fun SetRow(
                 }
             }
         }
-        VerticalNumberControl(
-            value = weightText,
-            enabled = weightEnabled,
-            placeholder = stringResource(
-                when (set.mode) {
-                    WeightMode.BODYWEIGHT_PLUS -> R.string.field_extra_weight
-                    WeightMode.BODYWEIGHT -> R.string.bodyweight_set
-                    WeightMode.WEIGHTED -> R.string.field_weight
+        if (set.mode == WeightMode.PLATE) {
+            // 配重片：重量格子不给手输，点一下开插片弹窗，格子里是算好的总重量
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                        .clickable(onClick = onOpenPlates),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = weightText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        } else {
+            VerticalNumberControl(
+                value = weightText,
+                enabled = weightEnabled,
+                placeholder = stringResource(
+                    when (set.mode) {
+                        WeightMode.BODYWEIGHT_PLUS -> R.string.field_extra_weight
+                        WeightMode.BODYWEIGHT -> R.string.bodyweight_set
+                        WeightMode.WEIGHTED, WeightMode.PLATE -> R.string.field_weight
+                    },
+                ),
+                keyboardType = KeyboardType.Decimal,
+                increase = {
+                    if (set.mode == WeightMode.WEIGHTED) {
+                        onUpdate { it.copy(normalKgText = WeightLogic.stepKg(it.normalKgText, true)) }
+                    } else if (set.mode == WeightMode.BODYWEIGHT_PLUS) {
+                        onUpdate { it.copy(extraKgText = WeightLogic.stepSignedKg(it.extraKgText, true)) }
+                    }
                 },
-            ),
-            keyboardType = KeyboardType.Decimal,
-            increase = {
-                if (set.mode == WeightMode.WEIGHTED) {
-                    onUpdate { it.copy(normalKgText = WeightLogic.stepKg(it.normalKgText, true)) }
-                } else if (set.mode == WeightMode.BODYWEIGHT_PLUS) {
-                    onUpdate { it.copy(extraKgText = WeightLogic.stepSignedKg(it.extraKgText, true)) }
-                }
-            },
-            decrease = {
-                if (set.mode == WeightMode.WEIGHTED) {
-                    onUpdate { it.copy(normalKgText = WeightLogic.stepKg(it.normalKgText, false)) }
-                } else if (set.mode == WeightMode.BODYWEIGHT_PLUS) {
-                    onUpdate { it.copy(extraKgText = WeightLogic.stepSignedKg(it.extraKgText, false)) }
-                }
-            },
-            onValueChange = { raw ->
-                // 负重模式（自重 + 额外重量）允许负数，普通重量不允许
-                val signed = set.mode == WeightMode.BODYWEIGHT_PLUS
-                val sanitized = WeightLogic.sanitizeWeightInput(raw, signed)
-                when (set.mode) {
-                    WeightMode.WEIGHTED -> onUpdate { it.copy(normalKgText = sanitized) }
-                    WeightMode.BODYWEIGHT_PLUS -> onUpdate { it.copy(extraKgText = sanitized) }
-                    WeightMode.BODYWEIGHT -> Unit
-                }
-            },
-            normalize = { WeightLogic.normalizeWeightInput(it, set.mode == WeightMode.BODYWEIGHT_PLUS) },
-            modifier = Modifier.weight(1f).padding(horizontal = 3.dp),
-        )
+                decrease = {
+                    if (set.mode == WeightMode.WEIGHTED) {
+                        onUpdate { it.copy(normalKgText = WeightLogic.stepKg(it.normalKgText, false)) }
+                    } else if (set.mode == WeightMode.BODYWEIGHT_PLUS) {
+                        onUpdate { it.copy(extraKgText = WeightLogic.stepSignedKg(it.extraKgText, false)) }
+                    }
+                },
+                onValueChange = { raw ->
+                    // 负重模式（自重 + 额外重量）允许负数，普通重量不允许
+                    val signed = set.mode == WeightMode.BODYWEIGHT_PLUS
+                    val sanitized = WeightLogic.sanitizeWeightInput(raw, signed)
+                    when (set.mode) {
+                        WeightMode.WEIGHTED -> onUpdate { it.copy(normalKgText = sanitized) }
+                        WeightMode.BODYWEIGHT_PLUS -> onUpdate { it.copy(extraKgText = sanitized) }
+                        WeightMode.BODYWEIGHT, WeightMode.PLATE -> Unit
+                    }
+                },
+                normalize = { WeightLogic.normalizeWeightInput(it, set.mode == WeightMode.BODYWEIGHT_PLUS) },
+                modifier = Modifier.weight(1f).padding(horizontal = 3.dp),
+            )
+        }
         VerticalNumberControl(
             value = set.repsText,
             enabled = true,
@@ -1655,11 +1771,353 @@ private fun actionDurationText(durationMillis: Long?): String {
     }
 }
 
+/** 配重片弹窗：挑杆 + 点片，实时算总重（左右对称，点一下每侧加一片，点杠铃上的片卸下来）。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlateSheet(
+    bar: PlateBar,
+    customBarKg: Double,
+    perSide: List<Double>,
+    onChange: (PlateBar, Double, List<Double>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val barKg = PlateBar.kgOf(bar, customBarKg)
+    var showCustomBar by remember { mutableStateOf(false) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = WeightMode.PLATE.labelZh,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.plate_done))
+                }
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = WeightLogic.formatKg(PlateLogic.totalKg(barKg, perSide)),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Text(
+                    text = " kg",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = stringResource(
+                        R.string.plate_summary,
+                        WeightLogic.formatKg(barKg),
+                        WeightLogic.formatKg(PlateLogic.perSideKg(perSide)),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+            }
+            PlateBarRow(
+                plates = perSide,
+                onRemove = { index ->
+                    onChange(bar, customBarKg, PlateLogic.removePlate(perSide, index))
+                },
+            )
+            Text(
+                text = stringResource(R.string.plate_tap_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PlateLogic.PLATE_OPTIONS_KG.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { kg ->
+                        val count = PlateLogic.countOf(perSide, kg)
+                        val active = count > 0
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (active) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                )
+                                .clickable {
+                                    onChange(bar, customBarKg, PlateLogic.addPlate(perSide, kg))
+                                }
+                                .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = WeightLogic.formatKg(kg),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                            Text(
+                                text = if (active) {
+                                    stringResource(R.string.plate_added, count)
+                                } else {
+                                    stringResource(R.string.plate_add)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.plate_bar),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { onChange(bar, customBarKg, emptyList()) }) {
+                    Text(stringResource(R.string.plate_clear))
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(3.dp),
+            ) {
+                PlateBar.OPTIONS.forEach { option ->
+                    val active = bar == option
+                    val custom = option == PlateBar.CUSTOM
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (active) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .clickable {
+                                if (custom) {
+                                    showCustomBar = true
+                                } else {
+                                    onChange(option, customBarKg, perSide)
+                                }
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = when {
+                                custom && active && customBarKg > 0.0 ->
+                                    WeightLogic.formatKg(customBarKg)
+                                custom -> option.labelZh
+                                else -> "${option.labelZh} ${WeightLogic.formatKg(option.kg)}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (active) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (showCustomBar) {
+        CustomBarDialog(
+            initialKg = customBarKg,
+            onDismiss = { showCustomBar = false },
+            onConfirm = { kg ->
+                onChange(PlateBar.CUSTOM, kg, perSide)
+                showCustomBar = false
+            },
+        )
+    }
+}
+
+/** 自定义杆重：健身房有些杆既不是 20 也不是 15，自己填一个数。 */
+@Composable
+private fun CustomBarDialog(
+    initialKg: Double,
+    onDismiss: () -> Unit,
+    onConfirm: (Double) -> Unit,
+) {
+    var text by remember {
+        mutableStateOf(if (initialKg > 0.0) WeightLogic.formatKg(initialKg) else "")
+    }
+    val weight = WeightLogic.parseKg(text)?.takeIf { it > 0.0 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = stringResource(R.string.plate_bar_custom_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = WeightLogic.sanitizeWeightInput(it, false) },
+                label = { Text(stringResource(R.string.plate_bar_custom_label)) },
+                suffix = { Text("kg") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                isError = text.isNotBlank() && weight == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { weight?.let(onConfirm) }, enabled = weight != null) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+/** 一排杠铃：左边小片在外、右边大片贴着杆，点某片就卸下那一片。 */
+@Composable
+private fun PlateBarRow(plates: List<Double>, onRemove: (Int) -> Unit) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(94.dp),
+    ) {
+        // 片太多时整排等比缩一点，别把中间的杆挤没
+        val sideWidth = plates.fold(0.dp) { acc, kg -> acc + plateWidth(kg) + 2.dp }
+        val available = (maxWidth - 56.dp).coerceAtLeast(0.dp)
+        val scale = if (sideWidth.value <= 0f) {
+            1f
+        } else {
+            (available.value / (sideWidth.value * 2f)).coerceIn(0.55f, 1f)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            for (index in plates.indices.reversed()) {
+                val width = plateWidth(plates[index]) * scale
+                PlateDisc(
+                    kg = plates[index],
+                    width = width,
+                    showLabel = width >= 13.dp,
+                    onClick = { onRemove(index) },
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
+            plates.indices.forEach { index ->
+                val width = plateWidth(plates[index]) * scale
+                PlateDisc(
+                    kg = plates[index],
+                    width = width,
+                    showLabel = width >= 13.dp,
+                    onClick = { onRemove(index) },
+                )
+            }
+        }
+    }
+}
+
+/** 片宽按重量分档，够放得下「2.5」「1.25」这种数字。 */
+private fun plateWidth(kg: Double): Dp = when (kg) {
+    25.0 -> 22.dp
+    20.0 -> 20.dp
+    15.0 -> 18.dp
+    10.0 -> 17.dp
+    5.0 -> 15.dp
+    2.5 -> 14.dp
+    1.25 -> 15.dp
+    else -> 14.dp
+}
+
+@Composable
+private fun PlateDisc(
+    kg: Double,
+    width: Dp,
+    showLabel: Boolean,
+    onClick: () -> Unit,
+) {
+    val height = when (kg) {
+        25.0 -> 88.dp
+        20.0 -> 78.dp
+        15.0 -> 68.dp
+        10.0 -> 56.dp
+        5.0 -> 46.dp
+        2.5 -> 38.dp
+        1.25 -> 32.dp
+        else -> 26.dp
+    }
+    val alpha = (0.14f + 0.32f * (kg / 25.0).toFloat()).coerceIn(0.14f, 0.46f)
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 1.dp)
+            .size(width = width, height = height)
+            .clip(RoundedCornerShape(3.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (showLabel) {
+            val label = WeightLogic.formatKg(kg)
+            // 片变窄，「1.25」这种四位数字降一号才塞得下
+            val labelSize = if (label.length >= 4) 7.sp else 8.sp
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = labelSize, lineHeight = 9.sp),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
 private fun draftWeightKg(set: DraftSetUi, bodyWeightKg: Double): Double {
     val stored = when (set.mode) {
         WeightMode.BODYWEIGHT -> null
         WeightMode.WEIGHTED -> WeightLogic.parseKg(set.normalKgText)
         WeightMode.BODYWEIGHT_PLUS -> WeightLogic.parseSignedKg(set.extraKgText)
+        WeightMode.PLATE -> WeightLogic.parseKg(set.normalKgText)
     }
     return WeightLogic.effectiveKg(set.mode, stored, bodyWeightKg)
 }

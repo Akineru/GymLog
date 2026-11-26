@@ -117,6 +117,12 @@ object WeightLogic {
                     ?: return Result.failure(IllegalArgumentException("EXTRA_WEIGHT_REQUIRED"))
                 Result.success(value)
             }
+            // 配重片模式存的也是算好的总重量，和普通重量一样解析
+            WeightMode.PLATE -> {
+                val value = parseKg(normalText)
+                    ?: return Result.failure(IllegalArgumentException("WEIGHT_REQUIRED"))
+                Result.success(value)
+            }
         }
     }
 
@@ -133,6 +139,7 @@ object WeightLogic {
             WeightMode.WEIGHTED -> storedKg ?: 0.0
             WeightMode.BODYWEIGHT -> bodyWeightKg
             WeightMode.BODYWEIGHT_PLUS -> bodyWeightKg + (storedKg ?: 0.0)
+            WeightMode.PLATE -> storedKg ?: 0.0
         }
     }
 

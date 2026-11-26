@@ -27,6 +27,10 @@ data class SessionSetDraft(
     val normalKgText: String,
     val extraKgText: String,
     val repsText: String,
+    /** 只有配重片模式会用到；其它模式忽略（写库时也一律存 null）。 */
+    val plateBarId: String? = null,
+    val plateBarCustomKg: Double? = null,
+    val platePerSideKg: List<Double> = emptyList(),
 )
 
 data class SessionExerciseDraft(
@@ -140,6 +144,7 @@ class WorkoutRepository(
                 if (reps < 0) {
                     return Result.failure(IllegalArgumentException("REPS_REQUIRED"))
                 }
+                val isPlate = set.mode == WeightMode.PLATE
                 validated += WorkoutSetEntity(
                     id = set.id,
                     sessionId = "",
@@ -150,6 +155,14 @@ class WorkoutRepository(
                     weightKg = storedKg,
                     reps = reps,
                     note = null,
+                    // 配重片明细只对 PLATE 组有意义；重量本身仍是 storedKg（杆 + 每侧片 × 2）
+                    plateBarId = if (isPlate) set.plateBarId else null,
+                    plateBarCustomKg = if (isPlate) set.plateBarCustomKg else null,
+                    platePerSideText = if (isPlate) {
+                        PlateLogic.encodePerSide(set.platePerSideKg).ifEmpty { null }
+                    } else {
+                        null
+                    },
                 )
             }
         }

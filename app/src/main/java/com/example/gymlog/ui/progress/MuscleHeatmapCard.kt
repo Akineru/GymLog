@@ -214,7 +214,7 @@ internal fun MuscleHeatmapCard(
 }
 
 @Composable
-private fun HeatRangeSwitch(
+internal fun HeatRangeSwitch(
     selected: MuscleHeatRange,
     onRange: (MuscleHeatRange) -> Unit,
 ) {
@@ -285,7 +285,7 @@ private fun HeatHelpButton(onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MuscleHeatSheet(
+internal fun MuscleHeatSheet(
     name: String,
     range: MuscleHeatRange,
     stat: MuscleHeatStat?,

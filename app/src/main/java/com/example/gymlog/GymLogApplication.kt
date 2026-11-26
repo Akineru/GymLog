@@ -37,6 +37,7 @@ import com.example.gymlog.data.MIGRATION_21_22
 import com.example.gymlog.data.MIGRATION_22_23
 import com.example.gymlog.data.MIGRATION_23_24
 import com.example.gymlog.data.MIGRATION_24_25
+import com.example.gymlog.data.MIGRATION_25_26
 import com.example.gymlog.data.PhotoStore
 import com.example.gymlog.data.PhotoWallRepository
 import com.example.gymlog.data.ExerciseCatalogCoordinator
@@ -88,6 +89,7 @@ class GymLogApplication : Application() {
                 MIGRATION_22_23,
                 MIGRATION_23_24,
                 MIGRATION_24_25,
+                MIGRATION_25_26,
             )
             .build()
     }

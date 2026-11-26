@@ -94,6 +94,31 @@ val MIGRATION_24_25 = object : Migration(24, 25) {
     }
 }
 
+/**
+ * 25 → 26：`workout_sets` 增加配重片明细三列（杆类型 / 自定义杆重 / 每侧片子）。
+ *
+ * 全部可空，旧组不改值、不回填、不重算 PR：重量本来就存在 `weightKg`（杆 + 每侧片 × 2），
+ * 这三列只是让「重新打开训练」能还原插片；没有它们的老组走 `PlateLogic.barForTotal` 兜底。
+ */
+val MIGRATION_25_26 = object : Migration(25, 26) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val columns = db.query("PRAGMA table_info(`workout_sets`)").use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getString(1))
+            }
+        }
+        if ("plateBarId" !in columns) {
+            db.execSQL("ALTER TABLE `workout_sets` ADD COLUMN `plateBarId` TEXT")
+        }
+        if ("plateBarCustomKg" !in columns) {
+            db.execSQL("ALTER TABLE `workout_sets` ADD COLUMN `plateBarCustomKg` REAL")
+        }
+        if ("platePerSideText" !in columns) {
+            db.execSQL("ALTER TABLE `workout_sets` ADD COLUMN `platePerSideText` TEXT")
+        }
+    }
+}
+
 val MIGRATION_21_22 = object : Migration(21, 22) {
     override fun migrate(db: SupportSQLiteDatabase) {
         // 新增「原始动作名」：去掉器械、负重方式、姿态和泛部位词后的名字，只用于显示。

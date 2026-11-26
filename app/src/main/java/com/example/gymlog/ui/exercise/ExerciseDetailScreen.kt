@@ -903,7 +903,7 @@ private fun repsSummary(entry: ExerciseHistoryEntry): String {
 @Composable
 private fun setLine(set: ExerciseHistorySetView): String {
     val weightText = when (set.weightMode) {
-        WeightMode.WEIGHTED -> WeightLogic.displaySet(set.storedWeightKg)
+        WeightMode.WEIGHTED, WeightMode.PLATE -> WeightLogic.displaySet(set.storedWeightKg)
         WeightMode.BODYWEIGHT -> stringResource(R.string.weight_bodyweight)
         WeightMode.BODYWEIGHT_PLUS -> {
             val extra = set.storedWeightKg ?: 0.0

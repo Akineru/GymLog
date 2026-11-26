@@ -25,7 +25,7 @@ import androidx.room.RoomDatabase
         PhotoWallEntity::class,
         ExerciseDurationEntity::class,
     ],
-    version = 25,
+    version = 26,
     exportSchema = false,
 )
 abstract class GymLogDatabase : RoomDatabase() {

@@ -7,7 +7,12 @@ import org.json.JSONObject
 
 object BackupCodec {
     const val FORMAT = "gymlog"
-    const val VERSION = 2
+
+    /**
+     * 2 → 3：`sets` 里新增配重片明细（`plateBarId` / `plateBarCustomKg` / `platePerSideKg`）。
+     * 三个键都可选，v1 / v2 的老文件照旧能导入（缺省 = 没有明细）。
+     */
+    const val VERSION = 3
 
     fun encode(snapshot: GymLogSnapshot, exportedAt: Long): String {
         val root = JSONObject()
@@ -248,6 +253,12 @@ private fun WorkoutSetEntity.toJson(): JSONObject {
         .putNullable("weightKg", weightKg)
         .putNullable("reps", reps)
         .putNullable("note", note)
+        // v3 新增：配重片明细。重量本身仍在 weightKg 里，这里只是让恢复后还能看到插了什么片
+        .putNullable("plateBarId", plateBarId)
+        .putNullable("plateBarCustomKg", plateBarCustomKg)
+        .put("platePerSideKg", JSONArray().apply {
+            PlateLogic.decodePerSide(platePerSideText).forEach { put(it) }
+        })
 }
 
 private fun JSONObject.toSet(): WorkoutSetEntity {
@@ -261,6 +272,13 @@ private fun JSONObject.toSet(): WorkoutSetEntity {
         weightKg = optDoubleOrNull("weightKg"),
         reps = optIntOrNull("reps"),
         note = optStringOrNull("note"),
+        // v1/v2 备份没有这三个键，读出来是 null，PLATE 组回落到「按总重反推杆」
+        plateBarId = optStringOrNull("plateBarId"),
+        plateBarCustomKg = optDoubleOrNull("plateBarCustomKg"),
+        platePerSideText = optJSONArray("platePerSideKg")
+            ?.let { array -> (0 until array.length()).map { array.optDouble(it, 0.0) } }
+            ?.let { PlateLogic.encodePerSide(it) }
+            ?.ifEmpty { null },
     )
 }
 

@@ -138,6 +138,7 @@ import com.example.gymlog.ui.photo.PhotoDetailScreen
 import com.example.gymlog.ui.photo.PhotoEditorScreen
 import com.example.gymlog.ui.photo.PhotoWallScreen
 import com.example.gymlog.ui.photo.PhotoWallViewModel
+import com.example.gymlog.ui.progress.MuscleHeatViewModel
 import com.example.gymlog.ui.progress.ProgressScreen
 import com.example.gymlog.ui.train.ActiveWorkoutMiniBar
 import com.example.gymlog.ui.train.ActiveWorkoutUi
@@ -847,18 +848,18 @@ fun GymLogApp(
                                 app.workoutRepository,
                             ),
                         )
-                        val bodyMuscleViewModel: MuscleMapViewModel = viewModel(
-                            key = "body-figure-${selectedDate.toEpochDay()}-$dataEpoch",
-                            factory = MuscleMapViewModel.factory(
+                        val bodyHeatViewModel: MuscleHeatViewModel = viewModel(
+                            key = "body-heat-$dataEpoch",
+                            factory = MuscleHeatViewModel.factory(
                                 app.workoutRepository,
                                 app.exerciseRepository,
-                                selectedDate.toEpochDay(),
                             ),
                         )
-                        val bodyMuscleState by bodyMuscleViewModel.state.collectAsStateWithLifecycle()
+                        val bodyHeatState by bodyHeatViewModel.state.collectAsStateWithLifecycle()
                         BodyRecordScreen(
                             viewModel = bodyViewModel,
-                            muscleHighlights = bodyMuscleState.highlights,
+                            heat = bodyHeatState,
+                            onHeatRange = bodyHeatViewModel::setRange,
                             onBack = { screen = current.returnTab.toScreen() },
                             onOpenMuscleMap = {
                                 screen = Screen.MuscleMap(

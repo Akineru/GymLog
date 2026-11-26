@@ -22,6 +22,7 @@ import com.example.gymlog.data.GymLogSnapshot
 import com.example.gymlog.data.MineStats
 import com.example.gymlog.data.MuscleLink
 import com.example.gymlog.data.MuscleRole
+import com.example.gymlog.data.PlateLogic
 import com.example.gymlog.data.ProfileAvatarStore
 import com.example.gymlog.data.TimerLapEntity
 import com.example.gymlog.data.TimerRecordEntity
@@ -561,6 +562,69 @@ class BackupRoundTripTest {
             assertTrue(error !is AssertionError)
         }
         assertEquals("s1", db.backupDao().allSessions().single().id)
+    }
+
+    @Test
+    fun plateDetailSurvivesBackupAndVersion2FileStillImports() = runTest {
+        db.exerciseDao().insertIgnore(listOf(exercise()))
+        db.sessionDao().replaceSession(
+            WorkoutSessionEntity(id = "s1", dateEpochDay = 20_000, note = null, createdAt = 3L),
+            listOf(
+                WorkoutSetEntity(
+                    id = "plate",
+                    sessionId = "s1",
+                    exerciseId = "curl",
+                    exerciseOrder = 0,
+                    setIndex = 1,
+                    weightMode = WeightMode.PLATE.name,
+                    weightKg = 75.0,
+                    reps = 10,
+                    note = null,
+                    plateBarId = "CUSTOM",
+                    plateBarCustomKg = 22.5,
+                    platePerSideText = "25,1.25",
+                ),
+                WorkoutSetEntity(
+                    id = "weighted",
+                    sessionId = "s1",
+                    exerciseId = "curl",
+                    exerciseOrder = 0,
+                    setIndex = 2,
+                    weightMode = WeightMode.WEIGHTED.name,
+                    weightKg = 60.0,
+                    reps = 8,
+                    note = null,
+                ),
+            ),
+        )
+
+        val original = repository.exportSnapshot()
+        val encoded = BackupCodec.encode(original, exportedAt = 1L)
+        assertEquals(original, BackupCodec.decode(encoded))
+
+        repository.importSnapshot(BackupCodec.decode(encoded))
+        val plate = db.backupDao().allSets().first { it.id == "plate" }
+        assertEquals("CUSTOM", plate.plateBarId)
+        assertEquals(22.5, plate.plateBarCustomKg!!, 0.0)
+        assertEquals(listOf(25.0, 1.25), PlateLogic.decodePerSide(plate.platePerSideText))
+        assertEquals(75.0, plate.weightKg!!, 0.0)
+        assertNull(db.backupDao().allSets().first { it.id == "weighted" }.plateBarId)
+
+        // v2 老文件没有这三个键：重量照旧，明细为空，导入不报错
+        val asVersion2 = JSONObject(encoded).put("version", 2)
+        val sets = asVersion2.getJSONArray("sets")
+        for (index in 0 until sets.length()) {
+            val item = sets.getJSONObject(index)
+            item.remove("plateBarId")
+            item.remove("plateBarCustomKg")
+            item.remove("platePerSideKg")
+        }
+        val decoded = BackupCodec.decode(asVersion2.toString())
+        assertEquals(75.0, decoded.sets.first { it.id == "plate" }.weightKg!!, 0.0)
+        assertNull(decoded.sets.first { it.id == "plate" }.plateBarId)
+        repository.importSnapshot(decoded)
+        assertNull(db.backupDao().allSets().first { it.id == "plate" }.plateBarId)
+        assertEquals(75.0, db.backupDao().allSets().first { it.id == "plate" }.weightKg!!, 0.0)
     }
 
     private suspend fun assertRejected(snapshot: GymLogSnapshot) {

@@ -228,6 +228,15 @@
     <string name="training_action_duration_empty">动作用时 —</string>
     <string name="training_set_header_group">组</string>
     <string name="training_set_header_mode">负重模式</string>
+    <string name="plate_bar">杆</string>
+    <string name="plate_bar_custom_title">自定义杆重</string>
+    <string name="plate_bar_custom_label">杆重</string>
+    <string name="plate_summary">杆 %1$s · 每侧 %2$s</string>
+    <string name="plate_clear">清空</string>
+    <string name="plate_done">完成</string>
+    <string name="plate_added">已插 %1$d</string>
+    <string name="plate_add">加一片</string>
+    <string name="plate_tap_hint">点杠铃上的片可以取下来</string>
     <string name="training_set_header_weight">重量</string>
     <string name="training_set_header_reps">次数</string>
     <string name="training_set_header_complete">完成</string>
@@ -358,7 +367,7 @@
     <string name="body_edit">修改</string>
     <string name="girth_edit">编辑围度</string>
     <string name="girth_mode_body">身体数据</string>
-    <string name="girth_mode_muscle">训练肌群</string>
+    <string name="girth_mode_muscle">肌群训练热力图</string>
     <string name="girth_save">保存围度</string>
     <string name="girth_left">左</string>
     <string name="girth_right">右</string>
@@ -490,6 +499,8 @@
     <string name="muscle_empty">这段时间没有训练记录。未涉及的肌肉保持灰色。</string>
     <string name="muscle_front">正面</string>
     <string name="muscle_back">背面</string>
+    <string name="muscle_side_front_short">正</string>
+    <string name="muscle_side_back_short">背</string>
     <string name="muscle_idle">未训练</string>
     <string name="muscle_region_heading">所属区域</string>
     <string name="muscle_related">相关动作</string>

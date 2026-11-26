@@ -36,4 +36,14 @@ data class WorkoutSetEntity(
     val weightKg: Double?,
     val reps: Int?,
     val note: String?,
+    /**
+     * 配重片明细（只有 `weightMode = PLATE` 的组才有，其它模式一律 null）。
+     *
+     * 重量本身仍存在 [weightKg]（杆重 + 每侧片 × 2 的总重），这三列只负责「重新打开训练时
+     * 还能看到插了什么片」。旧记录没有这几列，为 null 时由 `PlateLogic.barForTotal` 兜底。
+     */
+    val plateBarId: String? = null,
+    val plateBarCustomKg: Double? = null,
+    /** 每侧片子，见 [PlateLogic.encodePerSide]；空片或非配重片为 null。 */
+    val platePerSideText: String? = null,
 )

@@ -19,6 +19,8 @@ import com.example.gymlog.data.SessionExerciseDraft
 import com.example.gymlog.data.TimerAlarmScheduler
 import com.example.gymlog.data.SessionSetDraft
 import com.example.gymlog.data.TimerRecordRepository
+import com.example.gymlog.data.PlateBar
+import com.example.gymlog.data.PlateLogic
 import com.example.gymlog.data.WeightLogic
 import com.example.gymlog.data.WeightMode
 import com.example.gymlog.data.WorkoutClockLogic
@@ -52,6 +54,10 @@ data class DraftSetUi(
     val extraKgText: String,
     val repsText: String,
     val completed: Boolean = false,
+    /** 配重片模式：杆的类型（或自定义杆重） + 每侧片子（从大到小）。别的模式不用这几个字段。 */
+    val plateBar: PlateBar = PlateBar.DEFAULT,
+    val plateBarCustomKg: Double = 0.0,
+    val platePerSideKg: List<Double> = emptyList(),
 )
 
 data class DraftExerciseUi(
@@ -249,6 +255,9 @@ class SessionEditorViewModel(
                         extraKgText = set.extraKgText,
                         repsText = set.repsText,
                         completed = set.completed,
+                        plateBar = PlateBar.fromId(set.plateBarId),
+                        plateBarCustomKg = set.plateBarCustomKg,
+                        platePerSideKg = set.platePerSideKg,
                     )
                 },
                 startedAtMillis = item.startedAtMillis,
@@ -322,6 +331,9 @@ class SessionEditorViewModel(
                             extraKgText = set.extraKgText,
                             repsText = set.repsText,
                             completed = set.completed,
+                            plateBarId = set.plateBar.name,
+                            plateBarCustomKg = set.plateBarCustomKg,
+                            platePerSideKg = set.platePerSideKg,
                         )
                     },
                 )
@@ -524,7 +536,54 @@ class SessionEditorViewModel(
     }
 
     fun changeMode(exerciseDraftId: String, setId: String, mode: WeightMode) {
-        updateSet(exerciseDraftId, setId) { set -> set.copy(mode = mode) }
+        updateSet(exerciseDraftId, setId) { set ->
+            if (mode != WeightMode.PLATE) {
+                set.copy(mode = mode)
+            } else {
+                // 还没插过片时，把用户刚填的重量当成总重反推杆型：填了 60 不会变成空杆 20。
+                // 已经插过片就沿用那套「杆 + 片」，免得把明细冲掉。
+                val typedTotal = when (set.mode) {
+                    WeightMode.WEIGHTED, WeightMode.PLATE -> WeightLogic.parseKg(set.normalKgText)
+                    WeightMode.BODYWEIGHT_PLUS -> WeightLogic.parseSignedKg(set.extraKgText)
+                    WeightMode.BODYWEIGHT -> null
+                }?.takeIf { it > 0.0 }
+                val plate = if (set.platePerSideKg.isEmpty() && typedTotal != null) {
+                    PlateLogic.barForTotal(typedTotal)
+                } else {
+                    set.plateBar to set.plateBarCustomKg
+                }
+                set.copy(
+                    mode = mode,
+                    plateBar = plate.first,
+                    plateBarCustomKg = plate.second,
+                    normalKgText = PlateLogic.totalText(
+                        PlateBar.kgOf(plate.first, plate.second),
+                        set.platePerSideKg,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 插片弹窗改动：杆 / 每侧片子变了就同步刷新该组的重量数字。 */
+    fun updatePlates(
+        exerciseDraftId: String,
+        setId: String,
+        bar: PlateBar,
+        customBarKg: Double,
+        perSideKg: List<Double>,
+    ) {
+        updateSet(exerciseDraftId, setId) { set ->
+            set.copy(
+                plateBar = bar,
+                plateBarCustomKg = customBarKg,
+                platePerSideKg = perSideKg,
+                normalKgText = PlateLogic.totalText(
+                    PlateBar.kgOf(bar, customBarKg),
+                    perSideKg,
+                ),
+            )
+        }
     }
 
     fun stagePhoto(uri: Uri) {
@@ -572,12 +631,16 @@ class SessionEditorViewModel(
                 SessionExerciseDraft(
                     exercise = item.exercise,
                     sets = sets.map { set ->
+                        val isPlate = set.mode == WeightMode.PLATE
                         SessionSetDraft(
                             id = set.id,
                             mode = set.mode,
                             normalKgText = set.normalKgText,
                             extraKgText = set.extraKgText,
                             repsText = set.repsText,
+                            plateBarId = if (isPlate) set.plateBar.name else null,
+                            plateBarCustomKg = if (isPlate) set.plateBarCustomKg else null,
+                            platePerSideKg = if (isPlate) set.platePerSideKg else emptyList(),
                         )
                     },
                     durationMillis = item.durationMillis,
@@ -830,19 +893,36 @@ class SessionEditorViewModel(
             normalKgText = previous?.normalKgText.orEmpty(),
             extraKgText = previous?.extraKgText.orEmpty(),
             repsText = previous?.repsText.orEmpty(),
+            plateBar = previous?.plateBar ?: PlateBar.DEFAULT,
+            plateBarCustomKg = previous?.plateBarCustomKg ?: 0.0,
+            platePerSideKg = previous?.platePerSideKg.orEmpty(),
         )
     }
 
     private fun WorkoutSetEntity.toDraft(): DraftSetUi {
         val mode = WeightMode.fromStorage(weightMode)
         val kgText = weightKg?.let(WeightLogic::formatKg).orEmpty()
+        // 新记录存了插片明细就直接还原；没有（本次更新之前的 PLATE 组）就按总重反推一个不会改值的杆
+        val plate = if (mode == WeightMode.PLATE) {
+            PlateBar.fromIdOrNull(plateBarId)?.let { it to (plateBarCustomKg ?: 0.0) }
+                ?: PlateLogic.barForTotal(weightKg ?: 0.0)
+        } else {
+            PlateBar.DEFAULT to 0.0
+        }
         return DraftSetUi(
             id = id,
             mode = mode,
-            normalKgText = if (mode == WeightMode.WEIGHTED) kgText else "",
+            normalKgText = if (mode == WeightMode.WEIGHTED || mode == WeightMode.PLATE) kgText else "",
             extraKgText = if (mode == WeightMode.BODYWEIGHT_PLUS) kgText else "",
             repsText = reps?.toString().orEmpty(),
             completed = true,
+            plateBar = plate.first,
+            plateBarCustomKg = plate.second,
+            platePerSideKg = if (mode == WeightMode.PLATE) {
+                PlateLogic.decodePerSide(platePerSideText)
+            } else {
+                emptyList()
+            },
         )
     }
 

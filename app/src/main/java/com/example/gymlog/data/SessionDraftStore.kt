@@ -18,6 +18,11 @@ data class DraftSetSnapshot(
     val extraKgText: String,
     val repsText: String,
     val completed: Boolean,
+    /** 配重片模式才有；旧草稿没有这些字段时按默认值读。 */
+    val plateBarId: String = PlateBar.DEFAULT.name,
+    /** 只有自定义杆才有意义。 */
+    val plateBarCustomKg: Double = 0.0,
+    val platePerSideKg: List<Double> = emptyList(),
 )
 
 data class DraftExerciseSnapshot(
@@ -156,6 +161,11 @@ private fun DraftSetSnapshot.toJson(): JSONObject {
         .put("extraKgText", extraKgText)
         .put("repsText", repsText)
         .put("completed", completed)
+        .put("plateBarId", plateBarId)
+        // 旧版本（1.6.4 调试包）存的是杆重，多写一份不吃亏，老包读得回来
+        .put("plateBarKg", PlateBar.kgOf(PlateBar.fromId(plateBarId), plateBarCustomKg))
+        .put("plateBarCustomKg", plateBarCustomKg)
+        .put("platePerSideKg", JSONArray(platePerSideKg))
 }
 
 private fun JSONObject.toExerciseSnapshot(): DraftExerciseSnapshot {
@@ -177,6 +187,24 @@ private fun JSONObject.toSetSnapshot(): DraftSetSnapshot {
         extraKgText = optString("extraKgText"),
         repsText = optString("repsText"),
         completed = optBoolean("completed", false),
+        plateBarId = if (has("plateBarId")) {
+            PlateBar.fromId(optString("plateBarId")).name
+        } else {
+            // 老草稿只存了杆重：重量对得上某个杆型就用它（10 kg 归短杆），对不上落自定义杆
+            val legacyKg = optDouble("plateBarKg", PlateBar.DEFAULT.kg)
+            (PlateBar.matchKg(legacyKg) ?: PlateBar.CUSTOM).name
+        },
+        plateBarCustomKg = if (has("plateBarCustomKg")) {
+            optDouble("plateBarCustomKg", 0.0)
+        } else if (!has("plateBarId")) {
+            val legacyKg = optDouble("plateBarKg", PlateBar.DEFAULT.kg)
+            if (PlateBar.matchKg(legacyKg) == null) legacyKg else 0.0
+        } else {
+            0.0
+        },
+        platePerSideKg = optJSONArray("platePerSideKg")
+            ?.let { array -> (0 until array.length()).map { array.optDouble(it, 0.0) } }
+            .orEmpty(),
     )
 }
 

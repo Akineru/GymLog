@@ -2064,3 +2064,96 @@ version 2 必须带 `timerRecords`、`timerLaps` 和 `avatarJpeg`（可以是 JS
 - 公告（`ReleaseNotes.kt`）只写两节：训练页（热力图搬家 + 恢复分段）、界面与修复（容量 KG 裁切、说明弹窗、新增动作弹窗、版本号后缀）。用户要求「简单一点」，别再写长条目。
 - 发布：提交 `5eb282c` → tag `v1.6.4` → `gh release create` 带 `GymLog-1.6.4.apk`（debug 包改名，171MB，Release 的包仍是未签名 build）。
 - 本次推送网络正常（之前代理 7897 不通的问题已自行恢复）。
+
+## 身体数据页：训练肌群 → 肌群训练热力图（2026-11-11）
+
+- 文件：`ui/body/BodyFigureCard.kt`（重写）、`ui/body/BodyRecordScreen.kt`、`ui/GymLogApp.kt`、`strings.xml`、`ui/progress/MuscleHeatmapCard.kt`（只改可见性）。
+- 需求：身体数据页第二个 chip 由「训练肌群」改名「肌群训练热力图」（`girth_mode_muscle`），下面加三段切换 最近一周 / 最近一月 / 恢复，默认最近一周。
+- 实现要点：
+  - `BodyFigureCard` 不再接 `muscleHighlights`，改接 `heat: MuscleHeatUiState` + `onHeatRange`。着色复用 `heatColor` / `recoveryColor`，三种模式与训练页同一套逻辑，不复制。
+  - `HeatRangeSwitch`、`MuscleHeatSheet` 从 `private` 提到 `internal` 复用；点肌肉弹的还是训练页那个底部 sheet（课次/动作/组数 + 动作列表；恢复段是状态 + 上次训练 + 预计恢复）。
+  - 热力图模式关掉引线标注（`showCallouts = false`），否则名字盖住颜色；`boundedHeight = null` 保留单张大图 + 下方自带「正面/背面」切换。
+  - 编辑围度的笔只在「身体数据」模式显示。
+  - `GymLogApp` 里为身体数据页单独建 `MuscleHeatViewModel`（key `body-heat-$dataEpoch`），和训练页那张卡各自独立，切段互不影响；原 `bodyMuscleViewModel`（`MuscleMapViewModel`）从这条链路移除。
+- 验证（模拟器 emulator-5554）：三段都对（周=浅红、月=深红、恢复=黄/绿/灰），恢复段「臀大肌 已恢复 · 上次训练 11月8日 · 预计恢复 11月11日」，背部/小腿灰；切回「身体数据」围度标注与笔都正常；单测 446 全通过。
+- 注意：真实机 360dp 上 chip 行「身体数据 | 肌群训练热力图」+ 笔仍放得下，不用缩写。
+
+## 身体数据热力图卡片：正/背换到右上角圆圈，三段搬到图下（2026-11-11）
+
+- 需求（用户给的顺序）：两个 chip 间距加大；「最近一周 / 最近一月 / 恢复」三段搬到原来「正面 / 背面」那个位置（图下方）；正/背改成右上角一个小圆圈，只显示「正」或「背」一个字。
+- 结构（`ui/body/BodyFigureCard.kt`）：
+  - 头部 Row：两个 `FilterChip`，`spacedBy(8.dp)` → `16.dp`；右侧固定 40dp 槽位——热力图模式放 `SideToggleCircle`，身体数据模式仍是铅笔 `IconButton`（互斥，不会挤在一起）。
+  - 图（`MuscleFigure`）之后才是 `HeatRangeSwitch` + 日期行；日期行 `fillMaxWidth()` + `TextAlign.Center`。
+  - 图内切换条关掉：`showSwitch = false`（`switchBelow` 不再需要）。正/背状态提升到 `BodyFigureCard` 的 `muscleFront`，通过 `forcedFront = if (showMuscle) muscleFront else null` 传给 `MuscleFigure`——`forcedFront` 本来就存在于 `MuscleFigure`，训练页那张卡也用它，不新增参数。
+  - 点圆圈切面时清掉 `selectedMuscleId`，避免底部 sheet 停在另一面的肌群上。
+  - `SideToggleCircle`：外层 40dp `clickable` 做点按热区，内层 32dp `Box` + `background(surfaceVariant, CircleShape)`，文字 `labelMedium` 主色。新增字符串 `muscle_side_front_short=正` / `muscle_side_back_short=背`（没有截取「正面」首字，避免以后改文案出问题）。
+- 验证（模拟器 emulator-5554）：chip 间距变宽、右上角「正」→ 点一下切背面且变「背」、图下三段撑满整行 + 日期居中一行；点肌群照常弹 sheet；切回「身体数据」铅笔与围度标注正常；深色模式对比度 OK（`primary` 深色是 #8AB4FF，配 `surfaceVariant` 深灰）。
+- 只动这一张卡；训练页的 `MuscleHeatmapCard` 和详情 sheet 未改。
+
+## 空训练页：加一颗「取消训练」（2026-11-13）
+
+- 需求：训练页还没有任何动作时（`EmptyTrainingState`），在「+ 添加动作」下面加「取消训练」，行为和完成页那颗完全一致。
+- 改动（`ui/session/SessionEditorScreen.kt`，4 处）：
+  - `TrainingSessionPage` 新增参数 `onDiscard`，`SessionEditorScreen` 传 `{ confirmDelete = true }`（和 `TrainingSavePage` 的 `onDiscard` 是同一个来源，复用同一个 `AlertDialog` 与 `discardTraining()`，没有第二套确认逻辑）。
+  - `EmptyTrainingState` 改成 `EmptyTrainingState(isNewSession, onAddExercise, onDiscard)`，在 `GymLogActionButton` 下方加 `TextButton`（`fillMaxWidth`、`padding(top = 4.dp)`、文字 `colorScheme.error`）——与完成页 `TextButton` 完全同款，只是没有外层的 LazyColumn 间距。
+  - 文案沿用 `training_discard` / `training_delete`，按 `state.sessionId == null` 选（既有场次没有动作时显示「删除训练」，和完成页判断一致，避免出现误导性文案）。
+- 不显示的位置：只要 `state.exercises` 非空，空状态整块不渲染，这颗按钮自然消失（那部分区域已经被动作卡占满）。
+- 验证（模拟器 emulator-5554）：空状态显示红色「取消训练」→ 点开「取消这次训练？/ 取消后数据不会保留」→ 确认后回到训练首屏；再进训练计时从 00:00:0x 重新开始（草稿确实被清，`draftStore.clear()` 生效）。加一个动作后空状态消失、`完成` 页那颗「取消训练」确认框与之前一致。
+
+## 负重片模式（第 4 种负重模式，2026-11-13）
+
+- 需求：负重模式里加「负重片」，模拟往杠铃上插真实配重片并自动算总重量；规格查 fitness-knowledge 知识库（库里其实只有训练原则/动作/解剖/营养，**没有器材规格**，所以按通用公制自定，已跟用户确认）。
+- 规格（`data/PlateLogic.kt`）：杆 `20 奥杆 / 15 女杆 / 10 短杆 / 0 无杆`；片 `25/20/15/10/5/2.5/1.25/0.5`（用户要求加 0.5）。左右对称，总重 = 杆重 + 每侧片重 × 2。
+- 用户确认的三个边界：**只存总重量**（不加数据库字段、不做 Room 迁移、不改备份格式）；点规格加一片、点杠铃上的片卸下；不做单边左右不同。
+- 数据流：`WeightMode` 加 `PLATE("负重片")`；`DraftSetUi` 加 `plateBarKg` / `platePerSideKg`（默认 20 + 空）；插片变化时把算好的总重写进 `normalKgText`，保存时 `WeightLogic.storedWeightKg(PLATE)` 就当普通重量解析，`effectiveKg(PLATE)` 直接用存量 → 容量/PR/统计/趋势全都不用改。
+- 界面（`ui/session/SessionEditorScreen.kt`）：
+  - 组行 `SetRow`：负重片模式下重量格子换成只读盒子（46dp、无上下箭头），点开 `PlateSheet`；其他三种模式完全不变。
+  - `PlateSheet`（ModalBottomSheet）：总重大字 + `杆 20 · 每侧 40`；中间 `PlateBar` 画杠铃（左边小片在外、右边大片贴杆，高度按片重递减、颜色用主色 alpha 递进），点某片卸下；规格按钮 **4 个一行 × 2 行**（用 `chunked(4)` + `weight(1f)`，别用 FlowRow —— 在 411dp 屏上 FlowRow 会排成 5 个一行、第二行只剩 3 个）；杆 4 段切换；`清空` 只清片不清杆。
+  - 回调链：`SessionEditorScreen`（`plateTarget` 记练习/组 id）→ `TrainingSessionPage` → `ExerciseBlock` → `SetRow`，改动只走 `viewModel.updatePlates(...)`。
+- 草稿：`SessionDraftStore` 的 set 快照加 `plateBarKg` / `platePerSideKg` 两个**可选**键（旧草稿没有就走默认值），进程被杀后片还在。
+- 已保存场次再编辑的取舍：库里只有总重量，插片明细找不回，`toDraft()` 把「总重当成杆重、片为空」，所以数字一定对得上（弹窗显示“杆 70 · 每侧 0”，再挑杆/加片即可），不会静默改值。
+- 验证（模拟器 emulator-5554）：负重片进模式后格子 20；插 25+15 → 100（杆 20 · 每侧 40），点片卸下 → 70；勾选后容量 1,400 kg；保存后首页/今日记录一致；重启 App 草稿还原为 70 + 已插 25；唯一单测 `PlateLogicTest`（8 条）+ 全量单测通过。
+
+## 术语改名：负重片 → 配重片（2026-11-13）
+
+- 用户要求把第 4 种负重模式的名字从「负重片」改成「配重片」。
+- 唯一影响界面的地方是 `data/WeightMode.kt` 的 `PLATE("配重片")`（组行下拉、插片弹窗标题都读这个 label）。枚举名 `PLATE`、存储值、数据库字段一律没动，**旧数据/旧草稿/旧备份完全兼容**。
+- 顺带把几处代码注释里的「负重片」也统一成「配重片」，避免以后读代码时两种叫法混用。
+- 本文件上面几节是改名前的历史记录，里面的「负重片」就是现在的「配重片」。
+
+## 配重片：片加宽 + 片上数字 + W杆 + 自定义杆（2026-11-13）
+
+- 需求：片子太窄，加宽；片身显示重量数字（2.5、15 这种）；杆里新增 W 杆（用户确认 10 kg）；再加一个「自定义」杆重，用户自己填。
+- 杆从「按 kg 记」改成「按类型记」：新增 `data/PlateLogic.kt` 里的 `enum class PlateBar(labelZh, kg)`，档位 `奥杆 20 / 女杆 15 / W杆 10 / 短杆 10 / 无杆 0 / 自定义`。短杆和 W 杆同为 10 kg，所以必须靠类型区分，否则两颗会同时高亮（用户选的「两个都留，另存杆类型」）。
+  - 自定义杆的实际重量放在 `plateBarCustomKg`，取值统一走 `PlateBar.kgOf(bar, customKg)`。
+  - `PlateBar.matchKg(kg)` 找类型（跳过 W 和 CUSTOM），`fromKg` 给旧草稿兜底，`fromId` 给草稿里的 `plateBarId` 用。
+- 数据流：`DraftSetUi` 的 `plateBarKg: Double` 换成 `plateBar: PlateBar` + `plateBarCustomKg: Double`；草稿快照存 `plateBarId` + `plateBarCustomKg`，同时仍写一份 `plateBarKg` 给旧包读；读旧草稿时按重量回溯类型，对不上就落「自定义杆」并把重量填进去。
+- 已保存场次再编辑：库里只有总重，`toDraft()` 用 `matchKg(总重)` 反推杆型，匹配不到就 `CUSTOM` + 该重量，所以弹窗里显示的总重和保存时一致（以前会把总重当杆重显示，现在等于把这条老问题也修了）。
+- 界面（`ui/session/SessionEditorScreen.kt`）：
+  - `PlateDisc` 加宽到 16–26dp（按重量分档），片身中央 8sp 横排数字；填充透明度压到 0.14–0.46，深色字压在浅蓝上保证对比度。
+  - `PlateBar` → `PlateBarRow`（重命名，避免和枚举 `PlateBar` 打架），外层 `BoxWithConstraints`：片太多时整排等比缩到最小 0.55，保证中间的杆不被挤没，缩到 15dp 以下就不画数字。
+  - 杆改成 6 段（`PlateBar.OPTIONS`），点「自定义」弹 `CustomBarDialog`（数字输入 + kg 后缀），确认后该段显示填的数值。
+- 验证（模拟器 emulator-5554）：插 25/15/2.5 → 105 kg，片上数字清楚；W 杆 → 95 kg（杆 10）；自定义 22.5 → 107.5 kg，段位显示 22.5；杀进程重开草稿还原为 22.5 + 已插三片；插 9 片/侧整排自动缩、数字仍可读；`PlateLogicTest` 13 条通过。
+
+## 配重片：片宽回调一档（2026-11-13）
+
+- 用户反馈加宽后偏宽，想「比第一版宽、比刚才窄」，便于展示更多片。`plateWidth()` 现在为：25→22dp、20→20、15→18、10→17、5→15、2.5→14、1.25→15、其余 14（第一版是 25→13 / 20→11 / 15→10 / 10→8 / 5→7，那版数字放不下，别回退到那个区间）。
+- 片上数字显示阈值从 `width >= 15.dp` 放宽到 `>= 13.dp`；「1.25」这类 4 字符标签自动降到 7sp（`label.length >= 4`），其余仍 8sp。
+- 验证（模拟器 emulator-5554）：一片 25/20/15/10/5/2.5/1.25 各一，7 片/侧共 177.5 kg，数字全部完整可见；加到 12 片/侧自动等比缩、不溢出、杆仍可见；清空后回到 20 kg / 400 kg。
+
+## 训练页有动作时也加「取消训练」入口（2026-11-13）
+
+- 需求：已添加动作的训练页，在「添加动作」按钮下面也要有一个取消训练入口，效果和空训练页那颗一样。
+- 实现：`TrainingSessionPage` 里 `state.exercises.isNotEmpty()` 的那个 item 从「只有添加动作按钮」改成 `Column { GymLogSecondaryButton(添加动作); TextButton(取消训练/删除训练, 红色, padding top 4dp) }`。`onDiscard` 本来就已经从 `SessionEditorScreen` 传到 `TrainingSessionPage`（原来只给空状态用），所以点它走的是同一个 `confirmDelete` 确认弹窗，不需要新增回调。
+- 文案沿用同一套判断：`state.sessionId == null` → `training_discard`（取消训练），否则 `training_delete`（删除训练）。所以**新建还没保存的训练显示「取消训练」，已经存过库、从首页/日历重新进来编辑的训练显示「删除训练」**，和空训练页、完成页三处完全一致。
+- 验证（模拟器 emulator-5554）：进已保存的训练 → 「添加动作」下方出现红色文字按钮，点击弹出「删除这次训练？」确认框（继续训练 / 删除训练），点「继续训练」回到训练页；全量单测通过。
+
+## 折叠动作卡片「全部组做完就变绿」（2026-11-13）
+
+- 需求：一个动作里的组都勾完，收起后的卡片外面要显示绿色。
+- **顺手修掉一个隐藏 bug**：`CollapsedExerciseCard` 原来用 `GymLogCard(containerColor = ...)` 传绿色，但 1.6.2 的陶瓷材质重构后 `GymLogCard` 固定画白色渐变、把 `containerColor` / `border` 参数忽略了 —— 所以那套完成态配色从 1.6.2 起**从来没显示出来过**，卡片永远是白的。
+  - 改法：完成态不再走 `GymLogCard`，自己 `clip(RoundedCornerShape(GymLogRadii.card))` + `background(finishedBackground)` + `border(1.dp, finishedBorder, shape)`；非完成态仍走 `Modifier.ceramicSurface(shape)`，外观和别的卡一致。`BorderStroke` import 因此变成孤儿，已删。
+- 判定条件：`finished = item.sets.isNotEmpty() && item.sets.all { it.completed }`（用户确认三条：组勾完就绿、不用先点「完成动作」；点了「完成动作」但还有组没勾**不绿**；变绿后再加一组没勾的 → 绿色取消，勾完再绿）。原来的 `completedAtMillis != null || durationMillis != null` 判断已移除。
+- 只有收起后的卡片变绿，展开的编辑卡保持白底（用户确认）。
+- 颜色没动：浅色 `#E6F4EA` 底 + `#81C784` 边 + `#2E7D32` 副标题，深色 `#1B3A2A` 底 + `#A5D6A7` 字。
+- 验证（模拟器 emulator-5554）：1 组勾完收起 → 绿卡；再加一组不勾收起 → 回白卡；两组都勾 → 绿卡且右侧显示两组；切 `cmd uimode night yes` 深色下绿卡文字对比度正常；全量单测通过。debug 包已装模拟器 + 实机（一加 PJZ110）。
