@@ -17,6 +17,35 @@ data class ReleaseNote(
 object ReleaseHistory {
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionName = "1.6.5",
+            date = "2026年11月28日",
+            sections = listOf(
+                ReleaseSection(
+                    title = "训练记录",
+                    items = listOf(
+                        "配重片模式会记住插片明细：重新打开训练或恢复草稿后，之前放了几片还在。",
+                        "第一次用旧重量切到配重片模式时，会按总重量自动反推一组常见插片，不用从零配。",
+                    ),
+                ),
+                ReleaseSection(
+                    title = "肌群训练热力图",
+                    items = listOf(
+                        "练到的肌群旁会显示名称，没练的不显示；同一个肌群整张图只标一次。",
+                        "名称只配一个小圆点和极短细线，正背面同排展示，人体图更大更清楚。",
+                        "最近一周、最近一月、恢复三个模式下的名称都跟着当前数据变。",
+                    ),
+                ),
+                ReleaseSection(
+                    title = "界面与修复",
+                    items = listOf(
+                        "热力图去掉底部多余的空白，正背面人体图等高、上下对齐。",
+                        "动作详情页的「正面 / 背面」按钮不再被挤成两行。",
+                        "备份升级到 v3：新备份不能在 1.6.4 及更早版本导入，升级前建议先导出一份旧版备份留底。",
+                    ),
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionName = "1.6.4",
             date = "2026年11月10日",
             sections = listOf(

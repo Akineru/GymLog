@@ -27,17 +27,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.gymlog.R
 import com.example.gymlog.data.BodyGirths
 import com.example.gymlog.data.MuscleCatalog
 import com.example.gymlog.data.MuscleHeatRange
 import com.example.gymlog.data.girths
 import com.example.gymlog.ui.muscle.GirthCalloutOverlay
+import com.example.gymlog.ui.muscle.FigureCrop
+import com.example.gymlog.ui.muscle.HEATMAP_CROP
 import com.example.gymlog.ui.muscle.MuscleFigure
+import com.example.gymlog.ui.muscle.MuscleHeatCallouts
 import com.example.gymlog.ui.muscle.muscleKey
 import com.example.gymlog.ui.muscle.rememberMuscleSex
 import com.example.gymlog.ui.progress.HeatRangeSwitch
@@ -84,6 +89,15 @@ fun BodyFigureCard(
             }.toMap()
         }
     }
+    val heatLabelPriority = remember(heat.stats) {
+        heat.stats.values
+            .sortedByDescending { it.score }
+            .map { it.muscleId }
+    }
+    val heatCallouts = remember(heatColors, heatLabelPriority, muscleFront) {
+        MuscleHeatCallouts.forMuscles(heatColors.keys, front = muscleFront, priority = heatLabelPriority)
+    }
+    val heatLabelColor = if (dark) Color(0xFFFFB4AB) else Color(0xFFB42318)
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -157,9 +171,14 @@ fun BodyFigureCard(
                     onRegionClick = {
                         if (showMuscle) selectedMuscleId = muscleKey(it)
                     },
-                    // 热力图按肌群 id 着色；引线标注会盖住颜色，热力图模式一律关掉
+                    // 热力图按肌群 id 着色，名称只取当前着色数据；围度模式维持原样
                     boundedHeight = if (showMuscle) null else FigureHeight,
-                    showCallouts = false,
+                    showCallouts = showMuscle,
+                    calloutItems = if (showMuscle) heatCallouts else null,
+                    calloutColor = if (showMuscle) heatLabelColor else null,
+                    calloutTextSize = 9.sp,
+                    fillWidthHeight = if (showMuscle) 360.dp else null,
+                    imageCrop = if (showMuscle) HEATMAP_CROP else FigureCrop.FULL,
                     lockFront = !showMuscle,
                     // 正/背改成卡片右上角的小圆圈，图内不再画切换条
                     showSwitch = false,

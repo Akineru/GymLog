@@ -1,12 +1,12 @@
 # 当前项目状态
 
-> 以实际源码为准，核对日期 2026-11-26。历史状态见 `../airead-archive.md`，版本变更史见 `changelog.md`。
+> 以实际源码为准，核对日期 2026-11-28。历史状态见 `../airead-archive.md`，版本变更史见 `changelog.md`。
 
 ## 版本与构建
 
 | 项 | 当前值 | 依据 |
 | --- | --- | --- |
-| versionCode / versionName | **24 / 1.6.4**（已发版 2026-11-10） | `app/build.gradle.kts` |
+| versionCode / versionName | **25 / 1.6.5**（已发版 2026-11-28） | `app/build.gradle.kts` |
 | 包名 | `com.example.gymlog` | 同上 |
 | minSdk / targetSdk / compileSdk | 24 / 37 / 37 | 同上 |
 | 数据库文件 | `gymlog.db` | `GymLogApplication.kt` |
@@ -15,9 +15,9 @@
 | 备份格式 | `format = gymlog`，**VERSION = 3** | `BackupCodec.kt` |
 | 数据集动作 | **1283** 条 | `assets/exercises/dataset_v1.json` |
 | 负重模式 | **4 种**：`WEIGHTED` / `BODYWEIGHT` / `BODYWEIGHT_PLUS` / `PLATE`（配重片） | `data/WeightMode.kt` |
-| 单测基线 | **90 类 / 472 用例 / 0 失败**（2026-11-26 实测） | `testDebugUnitTest` |
+| 单测基线 | **90 类 / 478 用例 / 0 失败**（2026-11-28 实测） | `testDebugUnitTest` |
 
-**未发版的改动**：1.6.4 之后的「配重片模式完善」（插片明细持久化 Room 25→26、备份 v3、首次进入按重量反推）已提交推送（commit `a2ef5e7`），但**没有升版本号、没有打包、没有新 tag/Release**。versionCode 仍是 24 / 1.6.4。
+1.6.5 已包含 1.6.4 之后的「配重片模式完善」（插片明细持久化 Room 25→26、备份 v3、首次进入按重量反推，commit `a2ef5e7`）与热力图标注/布局优化，已升版本号并打 tag 发版。
 
 ## 技术栈
 

@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.gymlog.R
 import com.example.gymlog.data.MuscleCatalog
 import com.example.gymlog.data.MuscleHeatLevel
@@ -51,7 +52,12 @@ import com.example.gymlog.data.MuscleHeatStat
 import com.example.gymlog.data.MuscleRecoveryInfo
 import com.example.gymlog.data.MuscleRecoveryState
 import com.example.gymlog.data.MuscleRole
+import com.example.gymlog.ui.muscle.COMPACT_LABEL_INSET
+import com.example.gymlog.ui.muscle.HEATMAP_CROP
+import com.example.gymlog.ui.muscle.MuscleCallout
 import com.example.gymlog.ui.muscle.MuscleFigure
+import com.example.gymlog.ui.muscle.MuscleHeatCallouts
+import com.example.gymlog.ui.muscle.MuscleSex
 import com.example.gymlog.ui.muscle.muscleKey
 import com.example.gymlog.ui.muscle.rememberMuscleSex
 import com.example.gymlog.ui.theme.GymLogCard
@@ -81,6 +87,21 @@ internal fun MuscleHeatmapCard(
             }.toMap()
         }
     }
+    // 名称只跟随当前着色数据：周/月按区间统计，恢复按现有恢复表判定。
+    // 优先级只用来决定"挤不下时先显示谁"，完全复用现有统计字段，不改统计规则。
+    val labelPriority = remember(state.stats) {
+        state.stats.values
+            .sortedWith(
+                compareByDescending<MuscleHeatStat> { it.score }
+                    .thenByDescending { it.sessionCount }
+                    .thenByDescending { it.setCount },
+            )
+            .map { it.muscleId }
+    }
+    val callouts = remember(colors, labelPriority) {
+        MuscleHeatCallouts.plan(colors.keys, labelPriority)
+    }
+    val labelColor = if (dark) Color(0xFFFFB4AB) else Color(0xFFB42318)
     var selectedId by remember { mutableStateOf<String?>(null) }
     var showHelp by remember { mutableStateOf(false) }
     GymLogCard(modifier = Modifier.fillMaxWidth()) {
@@ -120,26 +141,22 @@ internal fun MuscleHeatmapCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MuscleFigure(
-                    highlights = emptyList(),
-                    onRegionClick = { selectedId = muscleKey(it) },
+                HeatFigurePanel(
+                    front = true,
                     sex = sex,
-                    boundedHeight = 280.dp,
-                    showCallouts = false,
-                    forcedFront = true,
-                    showSwitch = false,
-                    heatColors = colors,
+                    callouts = callouts.front,
+                    labelColor = labelColor,
+                    colors = colors,
+                    onRegionClick = { selectedId = muscleKey(it) },
                     modifier = Modifier.weight(1f),
                 )
-                MuscleFigure(
-                    highlights = emptyList(),
-                    onRegionClick = { selectedId = muscleKey(it) },
+                HeatFigurePanel(
+                    front = false,
                     sex = sex,
-                    boundedHeight = 280.dp,
-                    showCallouts = false,
-                    forcedFront = false,
-                    showSwitch = false,
-                    heatColors = colors,
+                    callouts = callouts.back,
+                    labelColor = labelColor,
+                    colors = colors,
+                    onRegionClick = { selectedId = muscleKey(it) },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -211,6 +228,34 @@ internal fun MuscleHeatmapCard(
             onDismiss = { selectedId = null },
         )
     }
+}
+
+@Composable
+private fun HeatFigurePanel(
+    front: Boolean,
+    sex: MuscleSex,
+    callouts: List<MuscleCallout>,
+    labelColor: Color,
+    colors: Map<String, Color>,
+    onRegionClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    MuscleFigure(
+        highlights = emptyList(),
+        onRegionClick = onRegionClick,
+        sex = sex,
+        showCallouts = true,
+        calloutItems = callouts,
+        calloutColor = labelColor,
+        calloutTextSize = 9.sp,
+        fillWidthHeight = 280.dp,
+        labelInset = COMPACT_LABEL_INSET,
+        imageCrop = HEATMAP_CROP,
+        forcedFront = front,
+        showSwitch = false,
+        heatColors = colors,
+        modifier = modifier,
+    )
 }
 
 @Composable

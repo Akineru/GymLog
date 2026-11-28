@@ -25,19 +25,19 @@ README 面向 GitHub 公开；本文件与 `docs/` 是内部开发文档，可�
 
 本地离线的 Android 力量训练记录应用。单 Activity，Kotlin + Jetpack Compose + Room，无账号、无网络同步，界面中文。启动器中文「练有所迹」/英文 Traivol，包名 `com.example.gymlog`，数据库 `gymlog.db`。用户用简体中文沟通。版本说明写在 `ui/settings/ReleaseNotes.kt` 的 `ReleaseHistory.notes`，新版本插最上面。
 
-## 2. 当前项目状态（2026-11-26 核对源码）
+## 2. 当前项目状态（2026-11-28 核对源码）
 
 | 项 | 当前值 |
 | --- | --- |
-| versionCode / versionName | **24 / 1.6.4**（已发版 2026-11-10） |
+| versionCode / versionName | **25 / 1.6.5**（已发版 2026-11-28） |
 | Room 版本 | **26**，迁移链 1→…→26（25 个 Migration） |
 | 备份格式 | `format = gymlog`，**VERSION = 3** |
 | 负重模式 | **4 种**：`WEIGHTED` / `BODYWEIGHT` / `BODYWEIGHT_PLUS` / `PLATE`（配重片） |
 | 数据集动作 | **1283** 条 |
-| 单测基线 | **90 类 / 472 用例 / 0 失败** |
+| 单测基线 | **90 类 / 478 用例 / 0 失败**（2026-11-28 实测） |
 | Git | master，已推送 origin；stash `stash@{0}: On liquid-glass-home: ide-noise` |
 
-**未发版**：1.6.4 之后的「配重片完善」（插片明细持久化 Room 25→26、备份 v3、首次进入按重量反推）已提交推送（commit `a2ef5e7`），但**未升版本号、未打包、无新 tag/Release**。versionCode 仍是 24 / 1.6.4。
+1.6.5 已包含 1.6.4 之后的「配重片完善」（插片明细持久化 Room 25→26、备份 v3、首次进入按重量反推，commit `a2ef5e7`）与热力图标注/布局优化，已升版本号并打 tag 发版。
 
 技术栈：Kotlin 2.2.10，AGP 9.4.1，Compose BOM 2026.02.01，Room 2.8.5 + KSP，minSdk 24 / target 37，core library desugaring，Robolectric 4.17。JDK 用本机 Android Studio JBR（OpenJDK 25）。更多见 `docs/project-status.md`。
 
@@ -76,7 +76,7 @@ README 面向 GitHub 公开；本文件与 `docs/` 是内部开发文档，可�
 
 ## 6. 测试与构建
 
-- 单测：`:app:testDebugUnitTest`（Robolectric / sdk 34 / 内存 Room，不覆盖界面导航）。基线 472 用例全通过。
+- 单测：`:app:testDebugUnitTest`（Robolectric / sdk 34 / 内存 Room，不覆盖界面导航）。基线 478 用例全通过。
 - 命令行 Gradle（wrapper 下载失败时用本机已解压版）：
   `JAVA_HOME="D:\Android studio\jbr" C:\Users\75192\.gradle\wrapper\dists\gradle-9.6.0-bin\42k10rwplmzkhuboz9kdazi7s\gradle-9.6.0\bin\gradle.bat`
 - Release：`:app:assembleRelease --no-daemon --max-workers=1`；**release optimization 已关闭**（开启会启动即 `IllegalAccessError`）。仓库无 signingConfig，release 未签名；安装/分发用 `:app:assembleDebug` 的 debug 包。
@@ -101,11 +101,12 @@ README 面向 GitHub 公开；本文件与 `docs/` 是内部开发文档，可�
 **开发后**
 1. 跑 `:app:testDebugUnitTest` 记录用例数/失败数；改了迁移跑迁移测试，改了备份跑往返测试。
 2. 需要时跑 `:app:assembleDebug` / `compileDebugKotlin`；明确区分「编译通过」「单测通过」「模拟器验证」「真机验证」。
-3. 更新文档（见下节）。
+3. **必须同步更新文档**（见第 8 节）——这是任务的完成条件，不是可选收尾；文档没更新就不算开发完成，不要先交付给用户。
 4. 输出改动清单、验证范围、未验证项；未经授权不打包外发、不提交推送、不发布。
 
 ## 8. 文档更新规则
 
+- **硬性要求**：任何功能新增、Bug 修复或架构/数据/规则变更后，**必须在同一轮开发内同步更新文档**，不能留到"下次再说"。文档更新是开发任务的一部分，与代码一起交付；未完成文档更新的任务视为未完成。
 - 改完代码按实际实现更新文档，保证第 2 节当前状态与源码一致。
 - 新功能：在 `docs/features.md` 记设计/实现/关键位置/验证结果；版本性成果追加 `docs/changelog.md`。
 - 修 Bug：在 `docs/changelog.md` 记问题、原因、方案、测试。
