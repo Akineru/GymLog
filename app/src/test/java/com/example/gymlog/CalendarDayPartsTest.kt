@@ -1,10 +1,12 @@
 package com.example.gymlog
 
 import com.example.gymlog.data.CalendarDayPartsLogic
+import com.example.gymlog.data.CardioRecordEntity
 import com.example.gymlog.data.ExerciseClassification
 import com.example.gymlog.data.ExerciseEntity
 import com.example.gymlog.data.SessionDetail
 import com.example.gymlog.data.SessionExercise
+import com.example.gymlog.data.TrackingType
 import com.example.gymlog.data.WorkoutSessionEntity
 import com.example.gymlog.data.WorkoutSetEntity
 import org.junit.Assert.assertEquals
@@ -220,6 +222,37 @@ class CalendarDayPartsTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun pureCardioDayLabelledCardio() {
+        val labels = CalendarDayPartsLogic.labelsFor(
+            sessions = listOf(
+                SessionDetail(
+                    session = WorkoutSessionEntity(
+                        id = "session-cardio",
+                        dateEpochDay = 9L,
+                        note = null,
+                        createdAt = 1L,
+                    ),
+                    exercises = emptyList(),
+                    cardioRecords = listOf(
+                        CardioRecordEntity(
+                            id = "cardio-1",
+                            sessionId = "session-cardio",
+                            exerciseId = "ex-run",
+                            exerciseNameSnapshot = "跑步",
+                            trackingTypeSnapshot = TrackingType.CARDIO_CONTINUOUS.storage,
+                            exerciseDraftId = "draft-run",
+                            dateEpochDay = 9L,
+                            durationMillis = 1_200_000L,
+                        ),
+                    ),
+                ),
+            ),
+            measurements = emptyList(),
+        )
+        assertEquals("有氧", labels[9])
     }
 
     private fun session(day: Long, items: List<SessionExercise>): SessionDetail {

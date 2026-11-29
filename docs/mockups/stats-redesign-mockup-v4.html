@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-page-node-id="A85BGirDBrCGhRVnVjGcPn">
+<head data-page-node-id="36Ee4v6Ag2B3Nmx5jFb4w3">
+<meta charset="UTF-8" data-page-node-id="k9Ej26nbA6ECLGz6A9y9QA">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" data-page-node-id="LHtHKDlnhqc35BArDUZP9b">
+<title>GymLog 统计页改版效果图 V4</title>
+<style>
+  :root {
+    --bg: oklch(0.965 0.012 252);
+    --surface: oklch(0.995 0.004 252);
+    --surface-2: oklch(0.975 0.008 252);
+    --text: oklch(0.27 0.022 260);
+    --muted: oklch(0.57 0.018 258);
+    --accent: oklch(0.60 0.19 258);
+    --accent-soft: oklch(0.94 0.045 256);
+    --positive: oklch(0.62 0.14 152);
+    --line: oklch(0.90 0.009 252);
+    --shadow: 0 8px 24px oklch(0.55 0.02 260 / 0.08);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: oklch(0.94 0.02 252);
+    font-family: "OPPO Sans 3.0", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text);
+  }
+
+  .phone {
+    position: relative;
+    width: 390px;
+    height: 844px;
+    border-radius: 46px;
+    overflow: hidden;
+    background: var(--bg);
+    box-shadow: 0 24px 60px oklch(0.45 0.03 260 / 0.22), inset 0 0 0 1px oklch(0.85 0.01 252 / 0.6);
+  }
+
+  .camera {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: oklch(0.18 0.01 260);
+    box-shadow: inset 0 0 0 3px oklch(0.30 0.01 260);
+    z-index: 5;
+  }
+
+  .status {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .status .right { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+
+  .appbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 22px 12px;
+  }
+  .appbar h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.5px; }
+  .gear { width: 24px; height: 24px; color: var(--text); }
+
+  .period-wrap { position: relative; margin: 0 16px 12px; z-index: 3; }
+  .period {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .period button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 0;
+    padding: 8px 0;
+    border-radius: 14px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .period button.active { background: var(--accent-soft); color: var(--accent); }
+  .period button:hover:not(.active) { background: var(--surface-2); }
+  .period button:focus-visible, .more-menu button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .chev { width: 12px; height: 12px; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .period button[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+  .more-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 152px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: 0 16px 40px oklch(0.45 0.03 260 / 0.16);
+    opacity: 0;
+    transform: translateY(-4px);
+    pointer-events: none;
+    transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .more-menu.open { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  .more-menu button {
+    display: block;
+    width: 100%;
+    border: 0;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .more-menu button:hover { background: var(--accent-soft); color: var(--accent); }
+
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin: 0 16px 12px;
+  }
+  .metric {
+    padding: 12px 8px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .metric-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .metric .label { font-size: 11px; color: var(--muted); }
+  .metric .value {
+    margin-top: 6px;
+    font-size: 18px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .metric .delta {
+    font-size: 10px;
+    color: var(--positive);
+    opacity: 1;
+    transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  body.no-compare .metric .delta { opacity: 0; }
+
+  .card {
+    margin: 0 16px 12px;
+    padding: 18px 16px 14px;
+    border: 1px solid oklch(0.93 0.008 252);
+    border-radius: 24px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .card-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .card-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
+  .card-head span { font-size: 11px; color: var(--muted); }
+
+  .radar { display: block; width: 100%; height: 320px; margin-top: 4px; }
+  .legend {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .legend i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: middle; }
+  .legend .cur { background: var(--accent); }
+  .legend .prev { background: oklch(0.78 0.01 252); }
+  body.no-compare #prevPoly, body.no-compare #prevLegend { display: none; }
+
+  .spacer { height: 76px; }
+
+  .bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 76px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: center;
+    padding: 0 6px 8px;
+    border-top: 1px solid var(--line);
+    background: oklch(0.995 0.004 252 / 0.92);
+    backdrop-filter: blur(14px);
+  }
+  .tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .tab svg { width: 22px; height: 22px; }
+  .tab.active { color: var(--accent); }
+  .tab .pill {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body data-page-node-id="9pC3n0OeNgbBR5FVM1jlMZ">
+  <div class="phone" data-page-node-id="DcrdunPsGZwVdvGxGhnpnD">
+    <div class="camera" data-page-node-id="BNWWXYDCH7YJjcTg0AZiAA"></div>
+
+    <div class="status" data-page-node-id="5tDfJ444XSAG3fZ2Yi7HPk">
+      <span data-page-node-id="HZ76swMVogfpq3XY3pxSNC">05:36</span>
+      <span class="right" data-page-node-id="fW6q7FPKxQ0KwV0LJqTo7m">
+        <span data-page-node-id="njAzEOjfzpWvGPyjr2Eghi">5G</span>
+        <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true" data-page-node-id="gKOkU0XrlwqzX6By6gKoDo">
+          <rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor" data-page-node-id="DQ4hkEKT17HtranML65R1N"/>
+          <rect x="4" y="5" width="3" height="7" rx="1" fill="currentColor" data-page-node-id="sZlMxLqGMydK9OqZQr6mZ8"/>
+          <rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor" data-page-node-id="xTfCb6Hb5OdxEmwQzFXsC7"/>
+          <rect x="12" y="0" width="3" height="12" rx="1" fill="currentColor" opacity="0.35" data-page-node-id="gzz4X6QDCyHvh2zjH6wXnG"/>
+        </svg>
+        <span data-page-node-id="kbY8QeASHCJaJCykrivFlX">5G</span>
+        <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true" data-page-node-id="dH4vHGNppg8SCspCRjVrHV">
+          <rect x="0.5" y="0.5" width="18" height="11" rx="3" fill="none" stroke="currentColor" data-page-node-id="EOS5oV7QB1LsWz3E7ooH6g"/>
+          <rect x="2.5" y="2.5" width="12" height="7" rx="1.5" fill="currentColor" data-page-node-id="L6eYbZURFHvHOt4AaeCqZm"/>
+          <rect x="19.5" y="4" width="2" height="4" rx="1" fill="currentColor" data-page-node-id="MSnle4eHGz6xMpEVQWq7xi"/>
+        </svg>
+      </span>
+    </div>
+
+    <div class="appbar" data-page-node-id="64pj6RJtvGFE6MLPgBYLcI">
+      <h1 data-page-node-id="hAYtFUhEf6LGnLVIyNFIC2">统计</h1>
+      <svg class="gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-page-node-id="gyvoBuX8ZJGnnIsecXXi7O">
+        <circle cx="12" cy="12" r="3.2" data-page-node-id="Ie0yo0Shq48TCGP2F4Ir6N"/>
+        <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.04H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.04-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09A1.7 1.7 0 0 0 20.96 10.13H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z" data-page-node-id="QJTUYw82O9R1G0JnQdIGgi"/>
+      </svg>
+    </div>
+
+    <div class="period-wrap" data-page-node-id="1wXqumy4yj24VuFmRM4niQ">
+      <div class="period" role="group" aria-label="统计时间范围" data-page-node-id="WX44ArC4zTiJen3VfOfbLx">
+        <button type="button" class="active" data-compare="true" data-page-node-id="EPGKJGO5D8ryAutPZxNGhD">近 7 天</button>
+        <button type="button" data-compare="true" data-page-node-id="3u5FJHRlUuL7wVGcMlhjMO">近 30 天</button>
+        <button type="button" id="moreBtn" aria-expanded="false" aria-haspopup="true" data-page-node-id="5YuNFLQDLW6CojzyCYfbI1">
+          <span id="moreLabel" data-page-node-id="TBSsbI6ZGZSSOEIOXZQcfn">更多</span>
+          <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-page-node-id="L0rTK17x591SaFS5qYm3xC"><path d="m3 4.5 3 3 3-3" data-page-node-id="yzAbcpr8rShElQ7bHg8O3M"/></svg>
+        </button>
+      </div>
+      <div class="more-menu" id="moreMenu" role="menu" aria-label="更多时间范围" data-page-node-id="8ODKCBg9P7hvZr4KuxZC5E">
+        <button type="button" role="menuitem" data-label="近 90 天" data-compare="true" data-page-node-id="p5d5g5BtNHHURAX8qrSUTM">近 90 天</button>
+        <button type="button" role="menuitem" data-label="近一年" data-compare="true" data-page-node-id="bzLCIKXrmFUH87czgd3cvY">近一年</button>
+        <button type="button" role="menuitem" data-label="所有时间" data-compare="false" data-page-node-id="AMJUGBK6UA3PRNv0elBG98">所有时间</button>
+      </div>
+    </div>
+
+    <div class="summary" data-page-node-id="bRaydWyKeUVQFU1xENSLso">
+      <div class="metric" data-page-node-id="Gmi7TrSvzJmsUFE6eoLKzb"><div class="metric-head" data-page-node-id="OvwWjDRN6gUMErMOLzKElg"><span class="label" data-page-node-id="XAd0bAQZ1ozPJvPbWDrqDU">训练</span><span class="delta" data-page-node-id="BwWMyhHxnpEW4dRem8aQ2L">↑1</span></div><div class="value" data-page-node-id="Javyc1HlAF8HyrK1tduyum">2 次</div></div>
+      <div class="metric" data-page-node-id="97dSJqq5VbYMBPNVZfcZH7"><div class="metric-head" data-page-node-id="Cpdxx9Sa1UpaIH7j0nEOO4"><span class="label" data-page-node-id="AkC8e4g9poLqIzLq1s0UPZ">组数</span><span class="delta" data-page-node-id="2L2XdDdxyGvvKhL7aoV0mp">↑2</span></div><div class="value" data-page-node-id="tPB5lJnelLqfGf6nEuwhtD">2 组</div></div>
+      <div class="metric" data-page-node-id="4jESyoD6QSTvnyh9dq7bA3"><div class="metric-head" data-page-node-id="RZWNIGkYSBlYUqVx1QmKJH"><span class="label" data-page-node-id="aKKlDVNrxlndlLk7bepfhY">容量</span><span class="delta" data-page-node-id="G6b7kjL5EBJjPrEAjHu2LD">↑1.2k</span></div><div class="value" data-page-node-id="XxBW19kCuvEKRMlhmCubc3">2.4k kg</div></div>
+      <div class="metric" data-page-node-id="gAdpRwrHGWzGNiFGXsrCKf"><div class="metric-head" data-page-node-id="veveGNVTyYcQtCiJXswGrD"><span class="label" data-page-node-id="XxcnUPydGb2tzvfgTwYm2k">时长</span><span class="delta" data-page-node-id="QMxLMOzVhTU4E3l8ZO6CPK">↑5分</span></div><div class="value" data-page-node-id="dySX9V9iBcScKw0hCZGrcx">10 分</div></div>
+    </div>
+
+    <div class="card" data-page-node-id="8rKdAhvOaUFSWCPZKA98dZ">
+      <div class="card-head" data-page-node-id="nRQ54IzKCOu3IO7ozVE201"><h2 data-page-node-id="ETaUDIRNGVsjDqRXeWQ2MO">训练分布</h2><span id="cardSub" data-page-node-id="YAvQz2RJuSb9Mm3jHg5DU8">力训部位 · 与上一期对比</span></div>
+      <svg class="radar" viewBox="0 0 390 320" role="img" aria-label="力训部位雷达图，六边形" data-page-node-id="bXoRQUT3bgqJCLT6Miazh3">
+        <g fill="none" stroke="var(--line)" stroke-width="1" data-page-node-id="zF4OvGYaXCBFk6N1VYOuqn">
+          <polygon points="195,120 221,135 221,165 195,180 169,165 169,135" data-page-node-id="Bn6zd3gyH3ps7esLp3G7Dk"/>
+          <polygon points="195,90 247,120 247,180 195,210 143,180 143,120" data-page-node-id="qs0sNxby9yHcR5kf0Xjwwl"/>
+          <polygon points="195,60 272.9,105 272.9,195 195,240 117.1,195 117.1,105" data-page-node-id="ferMWgZssiPi6A1cjfmMd0"/>
+          <polygon points="195,30 298.9,90 298.9,210 195,270 91.1,210 91.1,90" data-page-node-id="IsQmT1lOPfrge58z0ZkBMk"/>
+          <line x1="195" y1="150" x2="195" y2="30" data-page-node-id="YtO0swc6GOSc8NvcY7T8el"/>
+          <line x1="195" y1="150" x2="298.9" y2="90" data-page-node-id="qsOWEJKi9kSojRpGZMRiBV"/>
+          <line x1="195" y1="150" x2="298.9" y2="210" data-page-node-id="W85rJvuZP1479y9jbR56sV"/>
+          <line x1="195" y1="150" x2="195" y2="270" data-page-node-id="B68BzU7Jyy83rcODSTboIb"/>
+          <line x1="195" y1="150" x2="91.1" y2="210" data-page-node-id="Ab3fYsdHY6YnFhBIp6gKBb"/>
+          <line x1="195" y1="150" x2="91.1" y2="90" data-page-node-id="vYwy9JvtDostKZ5it32oxF"/>
+        </g>
+        <polygon id="prevPoly" points="195,140.4 203.3,145.2 203.3,154.8 195,159.6 186.7,154.8 186.7,145.2" fill="none" stroke="oklch(0.78 0.01 252)" stroke-width="1.5" stroke-dasharray="4 3" data-page-node-id="pOajENa0LpETG64qDyt6Ba"/>
+        <polygon points="195,56.4 269.8,106.8 213.7,160.8 195,164.4 174.2,162 179.4,141" fill="var(--accent)" fill-opacity="0.16" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" data-page-node-id="TmOycQ83yj9uzGfRr1arkG"/>
+        <g fill="var(--accent)" data-page-node-id="Q51R0s32Kf2JwCXa42Z1MF">
+          <circle cx="195" cy="56.4" r="3" data-page-node-id="Z20sdVOVpyeR9AwsQnJ4HR"/><circle cx="269.8" cy="106.8" r="3" data-page-node-id="seqHcEG8Xzj7JOpSPTzQAR"/>
+          <circle cx="213.7" cy="160.8" r="3" data-page-node-id="5wO0f014fFtsxBE927aTwb"/><circle cx="195" cy="164.4" r="3" data-page-node-id="02bvCb8n2rLCgs4uGl9GgB"/>
+          <circle cx="174.2" cy="162" r="3" data-page-node-id="TJWGsSfl82HZ9oGeZhWZzR"/><circle cx="179.4" cy="141" r="3" data-page-node-id="lc2dGE3wTHgHTenGYraPCF"/>
+        </g>
+        <g fill="var(--muted)" font-size="11" data-page-node-id="zkUeBvPD2TGvrBF2QJ8Hok">
+          <text x="195" y="10" text-anchor="middle" data-page-node-id="J8r8p1CvD5iICsHBluY68h">胸部</text>
+          <text x="316" y="80" text-anchor="start" data-page-node-id="d5nBX30HraFm9OlM2DMHEl">背部</text>
+          <text x="316" y="220" text-anchor="start" data-page-node-id="3cymO7XkMU1O4iJ3MO517b">肩部</text>
+          <text x="195" y="290" text-anchor="middle" data-page-node-id="XjKGAokz7pQdSfQy1FUB83">手臂</text>
+          <text x="74" y="220" text-anchor="end" data-page-node-id="GiKgH2gaUxzVYrO6NuSXvP">腿部</text>
+          <text x="74" y="80" text-anchor="end" data-page-node-id="PrjDeXgca57TCLKOSaWAU7">核心</text>
+        </g>
+      </svg>
+      <div class="legend" data-page-node-id="rBFyd4zB0GvYsBpA9AQSHF">
+        <span data-page-node-id="DPpPYFgVaI3FKYrlWPruTN"><i class="cur" data-page-node-id="KRzr6MPSSUy5LI5fYCwopx"></i>当前</span>
+        <span id="prevLegend" data-page-node-id="avDDxBDHezvV7Q2ZYqnQiY"><i class="prev" data-page-node-id="1ZVtDVse1lSferlylF4wqM"></i>上一期</span>
+      </div>
+    </div>
+
+    <div class="spacer" data-page-node-id="v39YKuj0uQCQjkDODcjnwT"></div>
+
+    <nav class="bottom" data-page-node-id="Tx8JwYBCA4a0xd2AdpMgqG">
+      <div class="tab" data-page-node-id="ewiNcSx9I4ItCOz1AXMbBv">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" data-page-node-id="2pVUWC4W9mnFGW1WRbH6fS"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" data-page-node-id="SEDzVwlcrMqjxpvtPruOdd"/></svg>
+        <span data-page-node-id="DsJLn0OZDha52Lwc3lsPEj">首页</span>
+      </div>
+      <div class="tab" data-page-node-id="feL1TgZTzz2lUNwbtLbmlx">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" data-page-node-id="y2eXbAVh6PrBdsgwYc7tGQ"><rect x="3" y="5" width="18" height="16" rx="3" data-page-node-id="BHsNe6TTUF5HF1mcbJZwI4"/><path d="M8 3v4M16 3v4M3 10h18" data-page-node-id="doOWXI8BZh3admPyDFGwm8"/></svg>
+        <span data-page-node-id="SwFG53YN2HA9CTp3MoTG6Z">日历</span>
+      </div>
+      <div class="tab" data-page-node-id="D1qMllxmJ9HEzcADcF0c6f">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" data-page-node-id="xI6xuY5sWHOeBlOCyACwY3"><path d="M6 9v6M4 10v4M18 9v6M20 10v4M8 12h8" data-page-node-id="WpgN1H95s4RkvxNP474CTb"/></svg>
+        <span data-page-node-id="G89IETVzbWhcJD1IVCFWt9">训练</span>
+      </div>
+      <div class="tab active" data-page-node-id="CSm2rADwdjmdsRwkHJ5HxL">
+        <div class="pill" data-page-node-id="WgJ2Pj6MtrzVhEKzCFbR78">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="o4RPif6KG089jK1OcAzzMv"><path d="M4 17 10 11l4 4 6-7" data-page-node-id="PthrWn7NDbZYeidNBvdj17"/><path d="M4 21h16" data-page-node-id="T4b9Qeh3cd4vl8VbzIJV0l"/></svg>
+          <span data-page-node-id="URGGUBvANvpWO3mFvCXiBp">统计</span>
+        </div>
+      </div>
+      <div class="tab" data-page-node-id="RhSM5EOFeQg5xnoD5FAM4x">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" data-page-node-id="MH0VP8NfATF4UT4IhLRHfD"><circle cx="12" cy="8" r="4" data-page-node-id="O6eWpeBf1cfhtj2TSuUAGt"/><path d="M4 21c0-4.5 3.6-7 8-7s8 2.5 8 7" data-page-node-id="g1cMib37ACzRk4AFZ4RWCH"/></svg>
+        <span data-page-node-id="rFj4CZQS4pNVdtA6rjN0yp">我的</span>
+      </div>
+    </nav>
+  </div>
+
+  <script>
+    var moreBtn = document.getElementById('moreBtn');
+    var moreMenu = document.getElementById('moreMenu');
+    var moreLabel = document.getElementById('moreLabel');
+    var cardSub = document.getElementById('cardSub');
+    var periodButtons = document.querySelectorAll('.period button');
+
+    function setCompare(on) {
+      document.body.classList.toggle('no-compare', !on);
+      cardSub.textContent = on ? '力训部位 · 与上一期对比' : '力训部位统计';
+    }
+
+    function closeMenu() {
+      moreMenu.classList.remove('open');
+      moreBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    periodButtons.forEach(function (btn) {
+      if (btn === moreBtn) return;
+      btn.addEventListener('click', function () {
+        periodButtons.forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        moreLabel.textContent = '更多';
+        setCompare(true);
+        closeMenu();
+      });
+    });
+
+    moreBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = moreMenu.classList.toggle('open');
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+
+    moreMenu.querySelectorAll('button').forEach(function (item) {
+      item.addEventListener('click', function () {
+        moreLabel.textContent = item.dataset.label;
+        periodButtons.forEach(function (b) { b.classList.remove('active'); });
+        moreBtn.classList.add('active');
+        setCompare(item.dataset.compare === 'true');
+        closeMenu();
+      });
+    });
+
+    document.addEventListener('click', function (e) {
+      if (!moreMenu.contains(e.target)) closeMenu();
+    });
+  </script>
+</body>
+</html>

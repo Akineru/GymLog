@@ -24,8 +24,9 @@ import androidx.room.RoomDatabase
         TimerLapEntity::class,
         PhotoWallEntity::class,
         ExerciseDurationEntity::class,
+        CardioRecordEntity::class,
     ],
-    version = 26,
+    version = 28,
     exportSchema = false,
 )
 abstract class GymLogDatabase : RoomDatabase() {
@@ -48,4 +49,6 @@ abstract class GymLogDatabase : RoomDatabase() {
     abstract fun photoWallDao(): PhotoWallDao
 
     abstract fun exerciseDurationDao(): ExerciseDurationDao
+
+    abstract fun cardioRecordDao(): CardioRecordDao
 }

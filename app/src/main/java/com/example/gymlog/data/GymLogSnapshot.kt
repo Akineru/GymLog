@@ -27,6 +27,8 @@ data class GymLogSnapshot(
     val timerRecords: List<TimerRecordEntity>? = null,
     val timerLaps: List<TimerLapEntity>? = null,
     val exerciseDurations: List<ExerciseDurationEntity> = emptyList(),
+    /** 有氧记录（v4 起进备份）。v1–v3 的旧文件没有这段，恢复为空列表。 */
+    val cardioRecords: List<CardioRecordEntity> = emptyList(),
     val avatarImage: AvatarImageBackup = AvatarImageBackup.Unspecified,
 )
 
@@ -65,8 +67,33 @@ fun GymLogSnapshot.validate() {
         require(duration.durationMillis >= 0L) { "BAD_EXERCISE_DURATION" }
     }
     validateTimers()
+    validateCardio()
     val avatar = avatarImage
     if (avatar is AvatarImageBackup.Jpeg) validateAvatarBytes(avatar.bytes)
+}
+
+/**
+ * 有氧记录校验：查结构（主键、外键）与数值边界，不校验类型字符串——
+ * 旧备份里的类型按 `TrackingType.fromStorage` 解释，未知值回落 STRENGTH，不算坏数据。
+ *
+ * 数值规则（与录入侧一致）：时长必填且必须 > 0；距离 / 组数 / 每组次数允许 null（= 没记录），
+ * 非 null 时必须 > 0。0 表示「记了个空值」，不是「没记录」，因此一律拒绝，绝不把 0 转成 null。
+ */
+private fun GymLogSnapshot.validateCardio() {
+    val exerciseIdSet = exercises.map { it.id }.toSet()
+    val sessionIdSet = sessions.map { it.id }.toSet()
+    require(cardioRecords.all { it.id.isNotBlank() }) { "BAD_CARDIO_ID" }
+    val ids = cardioRecords.map { it.id }
+    require(ids.size == ids.toSet().size) { "DUPLICATE_CARDIO" }
+    require(cardioRecords.all { it.exerciseDraftId.isNotBlank() }) { "BAD_CARDIO_DRAFT_ID" }
+    cardioRecords.forEach { row ->
+        require(row.sessionId in sessionIdSet) { "MISSING_SESSION" }
+        require(row.exerciseId in exerciseIdSet) { "MISSING_EXERCISE" }
+        require(row.durationMillis > 0L) { "BAD_CARDIO_DURATION" }
+        require(row.distanceMeters == null || row.distanceMeters > 0L) { "BAD_CARDIO_DISTANCE" }
+        require(row.rounds == null || row.rounds > 0) { "BAD_CARDIO_ROUNDS" }
+        require(row.repsPerRound == null || row.repsPerRound > 0) { "BAD_CARDIO_REPS" }
+    }
 }
 
 private fun GymLogSnapshot.validateTimers() {

@@ -82,7 +82,8 @@ object HomePeriod {
             val day = detail.session.dateEpochDay
             if (day < startEpoch || day > endEpoch) continue
             val counted = countSession(detail, measurements)
-            if (counted.setCount == 0) continue
+            // 纯有氧也算训练日；组数与容量仍只来自力量，有氧时长不并进整场时长
+            if (counted.setCount == 0 && detail.cardioRecords.isEmpty()) continue
             days += day
             setCount += counted.setCount
             volume += counted.volumeKg
@@ -107,7 +108,9 @@ object HomePeriod {
         for (detail in sessions) {
             val day = detail.session.dateEpochDay
             if (day < startEpoch || day > endEpoch) continue
-            if (detail.exercises.any { it.sets.isNotEmpty() }) days += day
+            if (detail.exercises.any { it.sets.isNotEmpty() } || detail.cardioRecords.isNotEmpty()) {
+                days += day
+            }
         }
         return days
     }

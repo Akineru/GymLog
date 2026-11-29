@@ -62,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -99,6 +100,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.gymlog.GymLogApplication
 import com.example.gymlog.R
 import com.example.gymlog.data.CalendarDayColorLogic
+import com.example.gymlog.data.CardioRecordEntity
+import com.example.gymlog.data.TrackingType
 import com.example.gymlog.data.ActiveWorkoutNotifier
 import com.example.gymlog.data.WorkoutClockKind
 import com.example.gymlog.data.WorkoutNotificationClock
@@ -107,6 +110,8 @@ import com.example.gymlog.data.CalendarDayPaint
 import com.example.gymlog.data.CalendarDayPartsLogic
 import com.example.gymlog.data.DayKind
 import com.example.gymlog.data.DayKindLogic
+import com.example.gymlog.data.DraftConflict
+import com.example.gymlog.data.SessionDraftSnapshot
 import com.example.gymlog.data.SessionDetail
 import com.example.gymlog.data.SessionExercise
 import com.example.gymlog.data.ExerciseMediaView
@@ -122,6 +127,7 @@ import com.example.gymlog.data.originalOrName
 import com.example.gymlog.data.orderedForDay
 import com.example.gymlog.data.partVolumes
 import com.example.gymlog.ui.home.HomeScreen
+import com.example.gymlog.ui.session.CardioInputLogic
 import com.example.gymlog.ui.body.BodyRecordScreen
 import com.example.gymlog.ui.muscle.MuscleMapScreen
 import com.example.gymlog.ui.muscle.MuscleMapViewModel
@@ -172,6 +178,7 @@ import com.example.gymlog.ui.timer.TrainingTimerScreen
 import com.example.gymlog.ui.timer.TrainingTimerUiState
 import com.example.gymlog.ui.timer.TrainingTimerViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
@@ -483,20 +490,34 @@ fun GymLogApp(
     // 冷启动是否已经查过草稿快照。用于两件事：判断「确实没有活动训练」，
     // 以及点通知进来时等草稿恢复完再跳转，避免抢跑。
     var snapshotChecked by remember { mutableStateOf(false) }
+    // v1 与 v2 同时存在且属于两场不同训练时，必须由用户选一份；绝不按时间戳悄悄取舍。
+    var draftConflict by remember { mutableStateOf<DraftConflict?>(null) }
+    val draftScope = rememberCoroutineScope()
+
+    fun openDraft(snapshot: SessionDraftSnapshot?) {
+        if (snapshot == null || snapshot.draftKey.isBlank()) return
+        activeDraft = Screen.SessionEditor(
+            sessionId = snapshot.sessionId,
+            dateEpochDay = snapshot.dateEpochDay,
+            draftKey = snapshot.draftKey,
+            returnTab = RootTab.Train,
+        )
+        if (screen == Screen.Home) screen = Screen.Train
+    }
+
     LaunchedEffect(Unit) {
         if (activeDraft == null) {
-            val snapshot = withContext(Dispatchers.IO) { app.sessionDraftStore.load() }
-            if (snapshot != null && snapshot.draftKey.isNotBlank()) {
-                activeDraft = Screen.SessionEditor(
-                    sessionId = snapshot.sessionId,
-                    dateEpochDay = snapshot.dateEpochDay,
-                    draftKey = snapshot.draftKey,
-                    returnTab = RootTab.Train,
-                )
-                if (screen == Screen.Home) screen = Screen.Train
+            val loaded = withContext(Dispatchers.IO) { app.sessionDraftStore.loadDetailed() }
+            if (loaded.conflict != null) {
+                // 等用户裁决；这期间不置 snapshotChecked，避免误清正在训练的通知
+                draftConflict = loaded.conflict
+            } else {
+                openDraft(loaded.snapshot)
+                snapshotChecked = true
             }
+        } else {
+            snapshotChecked = true
         }
-        snapshotChecked = true
     }
     val activeEditorViewModel: SessionEditorViewModel? = activeDraft?.let { draft ->
         viewModel(
@@ -715,6 +736,8 @@ fun GymLogApp(
             }
             TabPane(visible = isRoot && screen.toRootTab() == RootTab.Progress) {
                 ProgressScreen(
+                    sessions = sessions,
+                    measurements = measurements,
                     onOpenTrainingTrend = { screen = Screen.TrainingTrend },
                     onOpenBodyTrend = { screen = Screen.BodyTrend },
                     onOpenSettings = { screen = Screen.Settings(RootTab.Progress) },
@@ -1122,6 +1145,7 @@ fun GymLogApp(
                                 repository = app.exerciseRepository,
                                 mediaRepository = app.exerciseMediaRepository,
                                 bodyRecordRepository = app.bodyRecordRepository,
+                                workoutRepository = app.workoutRepository,
                             ),
                         )
                         ExerciseDetailScreen(
@@ -1194,6 +1218,69 @@ fun GymLogApp(
             },
         )
     }
+
+    // 草稿冲突：两份草稿属于不同训练，必须明确选一份，另一份改名留档。
+    draftConflict?.let { conflict ->
+        AlertDialog(
+            onDismissRequest = { /* 必须选一份，点外部不关闭 */ },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("发现两份未完成的训练") },
+            text = {
+                Text(
+                    "旧格式草稿：${draftConflictLabel(conflict.legacyV1)}\n" +
+                        "新格式草稿：${draftConflictLabel(conflict.currentV2)}\n\n" +
+                        "请选择要继续的一份，另一份会留成备份文件，不会删除。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        draftConflict = null
+                        draftScope.launch {
+                            val chosen = withContext(Dispatchers.IO) {
+                                app.sessionDraftStore.resolveConflict(keepV2 = true)
+                            }
+                            openDraft(chosen)
+                            snapshotChecked = true
+                        }
+                    },
+                ) {
+                    Text("继续新格式那份")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        draftConflict = null
+                        draftScope.launch {
+                            val chosen = withContext(Dispatchers.IO) {
+                                app.sessionDraftStore.resolveConflict(keepV2 = false)
+                            }
+                            openDraft(chosen)
+                            snapshotChecked = true
+                        }
+                    },
+                ) {
+                    Text("继续旧格式那份")
+                }
+            },
+        )
+    }
+}
+
+/** 冲突对话框里的一行摘要：日期 + 动作数 + 最后保存时间。 */
+private fun draftConflictLabel(snapshot: SessionDraftSnapshot): String {
+    val date = LocalDate.ofEpochDay(snapshot.dateEpochDay)
+    val saved = snapshot.savedAtEpochMillis
+        .takeIf { it > 0L }
+        ?.let { millis ->
+            java.time.Instant.ofEpochMilli(millis)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
+        }
+        ?: "未知时间"
+    return "${date.format(DateTimeFormatter.ofPattern("M月d日"))} · " +
+        "${snapshot.exercises.size} 个动作 · 保存于 $saved"
 }
 
 @Composable
@@ -1366,7 +1453,9 @@ private fun HistoryScreen(
         DayKindLogic.resolveAll(sessions, dayKinds)
     }
     val hasTraining = remember(daySessions) {
-        daySessions.any { detail -> detail.exercises.any { it.sets.isNotEmpty() } }
+        daySessions.any { detail ->
+            detail.exercises.any { it.sets.isNotEmpty() } || detail.cardioRecords.isNotEmpty()
+        }
     }
     val storedKind = dayKinds[selectedDate.toEpochDay()]
     val defaultDayMessage = stringResource(defaultDayNoteRes(storedKind))
@@ -1414,6 +1503,10 @@ private fun HistoryScreen(
                     .map { (part, _) -> part.removeSuffix("部") }
                     .distinct()
                     .joinToString("+")
+                    .ifEmpty {
+                        // 纯有氧日没有力量容量：给一个「有氧」标识，别显示成空日子
+                        if (daySessions.any { it.cardioRecords.isNotEmpty() }) "有氧" else ""
+                    }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1665,21 +1758,28 @@ private fun SessionCard(
                 .padding(start = GymLogSpacing.md, end = 0.dp, top = GymLogSpacing.sm, bottom = GymLogSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(GymLogSpacing.sm),
         ) {
-            if (detail.exercises.isEmpty()) {
+            if (detail.exercises.isEmpty() && detail.cardioRecords.isEmpty()) {
                 Text(
                     text = stringResource(R.string.empty_session_exercises),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                detail.exercises.forEach { item ->
-                    SessionExerciseRow(
-                        item = item,
-                        dateEpochDay = detail.session.dateEpochDay,
-                        measurements = measurements,
-                        media = exerciseMedia[item.exercise.id],
-                    )
-                }
+                // 力量与有氧共用一套 sortOrder，按添加顺序混排；同序号时力量在前
+                val rows = detail.exercises.map { RowOrder.Strength(it.sortOrder, it) } +
+                    detail.cardioRecords.map { RowOrder.Cardio(it.sortOrder, it) }
+                rows.sortedWith(compareBy({ it.sortOrder }, { it.strengthFirstRank() }))
+                    .forEach { row ->
+                        when (row) {
+                            is RowOrder.Strength -> SessionExerciseRow(
+                                item = row.item,
+                                dateEpochDay = detail.session.dateEpochDay,
+                                measurements = measurements,
+                                media = exerciseMedia[row.item.exercise.id],
+                            )
+                            is RowOrder.Cardio -> SessionCardioRow(row.item)
+                        }
+                    }
             }
             detail.session.note?.takeIf { it.isNotBlank() }?.let { note ->
                 Text(
@@ -1693,6 +1793,92 @@ private fun SessionCard(
         }
     }
 }
+
+@Composable
+private fun SessionCardioRow(row: CardioRecordEntity) {
+    val type = TrackingType.fromStorage(row.trackingTypeSnapshot)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(
+                    when (type) {
+                        TrackingType.CARDIO_CONTINUOUS -> R.string.tracking_type_cardio_continuous
+                        TrackingType.CARDIO_INTERVAL -> R.string.tracking_type_cardio_interval
+                        TrackingType.CARDIO_UNKNOWN -> R.string.tracking_type_cardio_unknown
+                        TrackingType.STRENGTH -> R.string.tracking_type_cardio_unknown
+                    },
+                ),
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = row.exerciseNameSnapshot,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = TrainingTimerLogic.formatDurationChinese(row.durationMillis),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            row.distanceMeters?.takeIf { it > 0L }?.let { meters ->
+                Text(
+                    text = stringResource(
+                        R.string.cardio_history_distance,
+                        CardioInputLogic.formatDistanceText(meters),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (row.rounds != null || row.repsPerRound != null) {
+                Text(
+                    text = stringResource(
+                        R.string.cardio_history_rounds,
+                        row.rounds ?: 0,
+                        row.repsPerRound ?: 0,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            row.note?.takeIf { it.isNotBlank() }?.let { note ->
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** 历史卡片里力量与有氧混排用的行包装；[strengthFirstRank] 保证同一 sortOrder 时力量在前。 */
+private sealed interface RowOrder {
+    val sortOrder: Int
+
+    data class Strength(override val sortOrder: Int, val item: SessionExercise) : RowOrder
+
+    data class Cardio(override val sortOrder: Int, val item: CardioRecordEntity) : RowOrder
+}
+
+private fun RowOrder.strengthFirstRank(): Int = if (this is RowOrder.Strength) 0 else 1
 
 @Composable
 private fun SessionExerciseRow(

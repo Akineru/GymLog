@@ -33,4 +33,13 @@ data class ExerciseDurationEntity(
     val exerciseOrder: Int,
     val durationMillis: Long,
     val createdAt: Long,
+    /** 动作实例 UUID，与 `workout_sets` / `cardio_records` 共用；旧行为 null。 */
+    val exerciseDraftId: String? = null,
+    /**
+     * 记录时的肌群分类快照（`exercises.bodyCategoryId`）。统计按它归类，之后动作分类再改
+     * 也不会改写历史。旧行没有快照，保持 null，不按当前分类回填。
+     */
+    val bodyCategoryIdSnapshot: String? = null,
+    /** 显示顺序，与 `workout_sets` / `cardio_records` 一致；旧行迁移时回填为 [exerciseOrder]。 */
+    val sortOrder: Int = 0,
 )

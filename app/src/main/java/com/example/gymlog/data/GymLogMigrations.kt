@@ -119,6 +119,117 @@ val MIGRATION_25_26 = object : Migration(25, 26) {
     }
 }
 
+/**
+ * 26 → 27：有氧功能的数据模型（沿用同一个版本号，不额外加版本）。
+ *
+ * 内容：
+ * 1. `exercises.trackingType`：添加动作时决定记录模板，默认 STRENGTH，29 条有氧动作按
+ *    [CardioTrackingCatalog] 回填。
+ * 2. `workout_sets.exerciseDraftId` / `sortOrder`：动作实例身份与显示顺序。
+ * 3. `exercise_durations.exerciseDraftId` / `bodyCategoryIdSnapshot` / `sortOrder`：
+ *    时长与实例、肌群快照绑定。
+ * 4. `cardio_records` 新表：一次训练里的有氧实例，与力量组并列。
+ *
+ * 兼容规则：
+ * - 全部加列都是 additive，旧行 `exerciseDraftId` 保持 null（旧数据本来没有实例身份，不猜测、
+ *   不生成 UUID）；`bodyCategoryIdSnapshot` 同样保持 null，不按当前分类回填。
+ * - `sortOrder` 对旧行回填为原 `exerciseOrder`，只是保持旧顺序，不改变任何业务含义。
+ * - 每一步都先查 `PRAGMA table_info` / `IF NOT EXISTS`，可重复执行。
+ */
+val MIGRATION_26_27 = object : Migration(26, 27) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        fun columnsOf(table: String): Set<String> {
+            return db.query("PRAGMA table_info(`$table`)").use { cursor ->
+                buildSet {
+                    while (cursor.moveToNext()) add(cursor.getString(1))
+                }
+            }
+        }
+
+        val exerciseColumns = columnsOf("exercises")
+        if ("trackingType" !in exerciseColumns) {
+            db.execSQL(
+                "ALTER TABLE `exercises` ADD COLUMN `trackingType` TEXT NOT NULL DEFAULT 'STRENGTH'",
+            )
+        }
+        CardioTrackingCatalog.entries.forEach { entry ->
+            db.execSQL(
+                "UPDATE `exercises` SET `trackingType` = ? WHERE `id` = ?",
+                arrayOf(entry.trackingType.storage, entry.datasetId),
+            )
+        }
+
+        val setColumns = columnsOf("workout_sets")
+        if ("exerciseDraftId" !in setColumns) {
+            db.execSQL("ALTER TABLE `workout_sets` ADD COLUMN `exerciseDraftId` TEXT")
+        }
+        if ("sortOrder" !in setColumns) {
+            db.execSQL(
+                "ALTER TABLE `workout_sets` ADD COLUMN `sortOrder` INTEGER NOT NULL DEFAULT 0",
+            )
+            // 旧行没有顺序概念，按原来的 exerciseOrder 落一个稳定值；新写入由应用层赋值。
+            db.execSQL("UPDATE `workout_sets` SET `sortOrder` = `exerciseOrder`")
+        }
+
+        val durationColumns = columnsOf("exercise_durations")
+        if ("exerciseDraftId" !in durationColumns) {
+            db.execSQL("ALTER TABLE `exercise_durations` ADD COLUMN `exerciseDraftId` TEXT")
+        }
+        if ("bodyCategoryIdSnapshot" !in durationColumns) {
+            db.execSQL("ALTER TABLE `exercise_durations` ADD COLUMN `bodyCategoryIdSnapshot` TEXT")
+        }
+        if ("sortOrder" !in durationColumns) {
+            db.execSQL(
+                "ALTER TABLE `exercise_durations` ADD COLUMN `sortOrder` INTEGER NOT NULL DEFAULT 0",
+            )
+            db.execSQL("UPDATE `exercise_durations` SET `sortOrder` = `exerciseOrder`")
+        }
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `cardio_records` (
+                `id` TEXT NOT NULL,
+                `sessionId` TEXT NOT NULL,
+                `exerciseId` TEXT NOT NULL,
+                `exerciseNameSnapshot` TEXT NOT NULL,
+                `trackingTypeSnapshot` TEXT NOT NULL,
+                `exerciseDraftId` TEXT NOT NULL,
+                `dateEpochDay` INTEGER NOT NULL,
+                `durationMillis` INTEGER NOT NULL,
+                `distanceMeters` INTEGER,
+                `rounds` INTEGER,
+                `repsPerRound` INTEGER,
+                `note` TEXT,
+                `sortOrder` INTEGER NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`),
+                FOREIGN KEY(`sessionId`) REFERENCES `workout_sessions`(`id`)
+                    ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`exerciseId`) REFERENCES `exercises`(`id`)
+                    ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_cardio_records_sessionId` " +
+                "ON `cardio_records` (`sessionId`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_cardio_records_exerciseId` " +
+                "ON `cardio_records` (`exerciseId`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_cardio_records_dateEpochDay` " +
+                "ON `cardio_records` (`dateEpochDay`)",
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_cardio_records_exerciseDraftId` " +
+                "ON `cardio_records` (`exerciseDraftId`)",
+        )
+    }
+}
+
 val MIGRATION_21_22 = object : Migration(21, 22) {
     override fun migrate(db: SupportSQLiteDatabase) {
         // 新增「原始动作名」：去掉器械、负重方式、姿态和泛部位词后的名字，只用于显示。
@@ -713,6 +824,37 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS `index_body_measurements_recordedEpochDay` ON `body_measurements` (`recordedEpochDay`)",
         )
+    }
+}
+
+/**
+ * 27 → 28：把 2026-11-29 用户定稿的 8 条有氧动作类型同步到已升级过的旧库。
+ *
+ * 背景：`MIGRATION_26_27` 只在新升到 27 时按当时的 catalog 回填；已经升到 27 的库不会重跑，
+ * 所以这 8 条仍停留在旧的 `CARDIO_UNKNOWN`。这里只按 id 精确更新这 8 行的 `trackingType`，
+ * 不动任何记录、不碰自定义动作、不改历史快照（历史按自身快照解释的规则不变）。
+ * 可重复执行，执行多次结果相同。
+ */
+val MIGRATION_27_28 = object : Migration(27, 28) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val reclassified = listOf(
+            // 用户拍板的原五个 UNKNOWN
+            "ds_3360" to TrackingType.CARDIO_CONTINUOUS, // 熊爬：距离或时间
+            "ds_3221" to TrackingType.CARDIO_INTERVAL, // 半膝弯曲（男）
+            "ds_3318" to TrackingType.CARDIO_INTERVAL, // 摆动 360
+            "ds_3655" to TrackingType.CARDIO_CONTINUOUS, // 步行高抬膝弓步
+            "ds_3637" to TrackingType.CARDIO_INTERVAL, // 健腹轮跑
+            // 2026-11-29 另拍板的三条前后步
+            "ds_3672" to TrackingType.CARDIO_INTERVAL,
+            "ds_3671" to TrackingType.CARDIO_INTERVAL,
+            "ds_3638" to TrackingType.CARDIO_INTERVAL,
+        )
+        reclassified.forEach { (id, type) ->
+            db.execSQL(
+                "UPDATE `exercises` SET `trackingType` = ? WHERE `id` = ?",
+                arrayOf(type.storage, id),
+            )
+        }
     }
 }
 

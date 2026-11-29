@@ -11,6 +11,7 @@ import com.example.gymlog.data.ExerciseMediaView
 import com.example.gymlog.data.ExerciseRepository
 import com.example.gymlog.data.MuscleLink
 import com.example.gymlog.data.WeightMode
+import com.example.gymlog.data.TrackingType
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -94,6 +95,7 @@ class ExerciseLibraryViewModel(
         weightMode: WeightMode,
         aliases: String,
         muscles: List<MuscleLink> = emptyList(),
+        trackingType: TrackingType = TrackingType.STRENGTH,
     ) {
         viewModelScope.launch {
             isAdding.value = true
@@ -104,6 +106,7 @@ class ExerciseLibraryViewModel(
                 weightMode = weightMode,
                 aliases = aliases,
                 muscles = muscles,
+                trackingType = trackingType,
             )
             isAdding.value = false
             errorMessage.value = result.exceptionOrNull()?.let { error ->

@@ -34,6 +34,7 @@ class BackupRepository(
             sessions = backupDao.allSessions(),
             sets = backupDao.allSets(),
             exerciseDurations = backupDao.allExerciseDurations(),
+            cardioRecords = backupDao.allCardioRecords(),
             profile = if (avatarBytes == null) profile?.copy(avatarFileName = null) else profile,
             measurements = backupDao.allMeasurements(),
             legacyRecords = backupDao.allLegacyRecords(),
@@ -52,7 +53,10 @@ class BackupRepository(
         val presets = PresetMuscleMappings.exerciseIds()
             .filter { it in present }
             .flatMap { PresetMuscleMappings.links(it) }
-        return stored + presets
+        // 预设动作往往同时在 stored 与 presets 里各有一条，直接相加会让导出文件
+        // 触发 DUPLICATE_MUSCLE_LINK，自己导出的文件反而导入不了。按 (动作, 肌群) 去重，
+        // stored 在前所以用户对预设动作的改动优先。
+        return (stored + presets).distinctBy { it.exerciseId to it.muscleId }
     }
 
     private data class DatasetState(

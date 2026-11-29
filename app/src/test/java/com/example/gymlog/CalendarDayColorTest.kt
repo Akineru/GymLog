@@ -4,12 +4,14 @@ import com.example.gymlog.data.CalendarColorCategory
 import com.example.gymlog.data.CalendarDayColorLogic
 import com.example.gymlog.data.CalendarDayPaint
 import com.example.gymlog.data.CalendarSpecialDay
+import com.example.gymlog.data.CardioRecordEntity
 import com.example.gymlog.data.DayKind
 import com.example.gymlog.data.DayKindLogic
 import com.example.gymlog.data.ExerciseClassification
 import com.example.gymlog.data.ExerciseEntity
 import com.example.gymlog.data.SessionDetail
 import com.example.gymlog.data.SessionExercise
+import com.example.gymlog.data.TrackingType
 import com.example.gymlog.data.WorkoutSessionEntity
 import com.example.gymlog.data.WorkoutSetEntity
 import org.junit.Assert.assertEquals
@@ -158,6 +160,64 @@ class CalendarDayColorTest {
         )
         assertNull(paints[3])
     }
+
+    @Test
+    fun pureCardioDayUsesCardioColor() {
+        val paint = CalendarDayColorLogic.paintsFor(
+            sessions = listOf(cardioDay(day = 5)),
+            measurements = emptyList(),
+            stored = emptyMap(),
+        ).getValue(5L)
+        assertTrue(paint is CalendarDayPaint.Training)
+        assertEquals(CalendarColorCategory.CARDIO, (paint as CalendarDayPaint.Training).category)
+    }
+
+    @Test
+    fun mixedDayKeepsStrengthColor() {
+        // 有力量组也有有氧：颜色仍由力量容量决定，不被有氧改写
+        val mixed = session(
+            6,
+            listOf(chest(60.0, 10)),
+        ).copy(
+            cardioRecords = listOf(cardioRow(day = 6)),
+        )
+        val paint = CalendarDayColorLogic.paintsFor(listOf(mixed), emptyList(), emptyMap()).getValue(6L)
+        assertEquals(CalendarColorCategory.CHEST, (paint as CalendarDayPaint.Training).category)
+    }
+
+    @Test
+    fun specialMarkStillOverridesCardioDay() {
+        val paint = CalendarDayColorLogic.paintsFor(
+            sessions = listOf(cardioDay(day = 7)),
+            measurements = emptyList(),
+            stored = mapOf(7L to DayKind.REST),
+        ).getValue(7L)
+        assertEquals(CalendarDayPaint.Special(CalendarSpecialDay.REST), paint)
+    }
+
+    private fun cardioDay(day: Long): SessionDetail {
+        return SessionDetail(
+            session = WorkoutSessionEntity(
+                id = "session-$day",
+                dateEpochDay = day,
+                note = null,
+                createdAt = 1L,
+            ),
+            exercises = emptyList(),
+            cardioRecords = listOf(cardioRow(day)),
+        )
+    }
+
+    private fun cardioRow(day: Long) = CardioRecordEntity(
+        id = "cardio-$day",
+        sessionId = "session-$day",
+        exerciseId = "ex-run",
+        exerciseNameSnapshot = "跑步",
+        trackingTypeSnapshot = TrackingType.CARDIO_CONTINUOUS.storage,
+        exerciseDraftId = "draft-run-$day",
+        dateEpochDay = day,
+        durationMillis = 1_200_000L,
+    )
 
     private fun colorOf(detail: SessionDetail, stored: DayKind? = null): Int? {
         return painted(detail, stored).argb()

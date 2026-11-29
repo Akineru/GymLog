@@ -90,6 +90,7 @@ private fun CalendarColorCategory.labelRes(): Int = when (this) {
     CalendarColorCategory.LEGS -> R.string.calendar_color_legs
     CalendarColorCategory.ARMS -> R.string.calendar_color_arms
     CalendarColorCategory.OTHER -> R.string.calendar_color_other
+    CalendarColorCategory.CARDIO -> R.string.calendar_color_cardio
 }
 
 internal fun CalendarSpecialDay.markRes(): Int = when (this) {

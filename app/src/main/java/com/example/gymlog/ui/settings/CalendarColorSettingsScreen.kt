@@ -160,5 +160,6 @@ private fun calendarColorCategoryLabel(category: CalendarColorCategory): String 
         CalendarColorCategory.LEGS -> R.string.calendar_color_legs
         CalendarColorCategory.ARMS -> R.string.calendar_color_arms
         CalendarColorCategory.OTHER -> R.string.calendar_color_other
+        CalendarColorCategory.CARDIO -> R.string.calendar_color_cardio
     },
 )

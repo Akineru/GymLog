@@ -9,7 +9,7 @@
 ```
 app/src/main/java/com/example/gymlog/
   MainActivity.kt              主题入口、通知权限申请
-  GymLogApplication.kt         手写依赖注入：Room、各 Repository、SessionDraftStore、BackupRepository，注册 MIGRATION_1_2…25_26
+  GymLogApplication.kt         手写依赖注入：Room、各 Repository、SessionDraftStore、BackupRepository，注册 MIGRATION_1_2…27_28
   data/                        Entity、Dao、Migration、纯逻辑（CalendarDayColor / DayKind / WeightLogic / PlateLogic / PersonalRecordLogic / TrendLogic 等）
   data/ActiveWorkoutNotifier.kt / WorkoutNotificationService.kt / WorkoutNotificationReceiver.kt / WorkoutNotificationState.kt
                                「正在训练」系统通知（前台服务）

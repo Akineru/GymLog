@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GymLog 统计页改版效果图 V5</title>
+<style>
+  :root {
+    --bg: oklch(0.965 0.012 252);
+    --surface: oklch(0.995 0.004 252);
+    --surface-2: oklch(0.975 0.008 252);
+    --text: oklch(0.27 0.022 260);
+    --muted: oklch(0.57 0.018 258);
+    --accent: oklch(0.60 0.19 258);
+    --accent-soft: oklch(0.94 0.045 256);
+    --positive: oklch(0.62 0.14 152);
+    --line: oklch(0.90 0.009 252);
+    --shadow: 0 8px 24px oklch(0.55 0.02 260 / 0.08);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: oklch(0.94 0.02 252);
+    font-family: "OPPO Sans 3.0", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--text);
+  }
+
+  .phone {
+    position: relative;
+    width: 390px;
+    height: 844px;
+    border-radius: 46px;
+    overflow: hidden;
+    background: var(--bg);
+    box-shadow: 0 24px 60px oklch(0.45 0.03 260 / 0.22), inset 0 0 0 1px oklch(0.85 0.01 252 / 0.6);
+  }
+
+  .camera {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: oklch(0.18 0.01 260);
+    box-shadow: inset 0 0 0 3px oklch(0.30 0.01 260);
+    z-index: 5;
+  }
+
+  .status {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 28px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .status .right { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+
+  .appbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 22px 12px;
+  }
+  .appbar h1 { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.5px; }
+  .gear { width: 24px; height: 24px; color: var(--text); }
+
+  .period-wrap { position: relative; margin: 0 16px 12px; z-index: 3; }
+  .period {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .period button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 0;
+    padding: 8px 0;
+    border-radius: 14px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .period button.active { background: var(--accent-soft); color: var(--accent); }
+  .period button:hover:not(.active) { background: var(--surface-2); }
+  .period button:focus-visible, .more-menu button:focus-visible, .dim-btn:focus-visible, .dim-menu button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .chev { width: 12px; height: 12px; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .period button[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+  .more-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 152px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: 0 16px 40px oklch(0.45 0.03 260 / 0.16);
+    opacity: 0;
+    transform: translateY(-4px);
+    pointer-events: none;
+    transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .more-menu.open { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  .more-menu button {
+    display: block;
+    width: 100%;
+    border: 0;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .more-menu button:hover { background: var(--accent-soft); color: var(--accent); }
+
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin: 0 16px 12px;
+  }
+  .metric {
+    padding: 12px 8px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .metric-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .metric .label { font-size: 11px; color: var(--muted); }
+  .metric .value {
+    margin-top: 6px;
+    font-size: 18px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .metric .delta {
+    font-size: 10px;
+    color: var(--positive);
+    opacity: 1;
+    transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  body.no-compare .metric .delta { opacity: 0; }
+
+  .card {
+    margin: 0 16px 12px;
+    padding: 18px 16px 14px;
+    border: 1px solid oklch(0.93 0.008 252);
+    border-radius: 24px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; }
+  .card-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
+  .dim-wrap { position: relative; }
+  .dim-btn {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border: 0;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .dim-btn:hover, .dim-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+  .dim-btn .chev { width: 10px; height: 10px; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1); }
+  .dim-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .dim-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 96px;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 16px 40px oklch(0.45 0.03 260 / 0.16);
+    opacity: 0;
+    transform: translateY(-4px);
+    pointer-events: none;
+    z-index: 4;
+    transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .dim-menu.open { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  .dim-menu button {
+    display: block;
+    width: 100%;
+    border: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .dim-menu button:hover { background: var(--accent-soft); color: var(--accent); }
+  .dim-menu button.selected { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .radar { display: block; width: 100%; height: 320px; margin-top: 4px; }
+  .legend {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .legend i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: middle; }
+  .legend .cur { background: var(--accent); }
+  .legend .prev { background: oklch(0.78 0.01 252); }
+  body.no-compare #prevPoly, body.no-compare #prevLegend { display: none; }
+
+  .spacer { height: 76px; }
+
+  .bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 76px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: center;
+    padding: 0 6px 8px;
+    border-top: 1px solid var(--line);
+    background: oklch(0.995 0.004 252 / 0.92);
+    backdrop-filter: blur(14px);
+  }
+  .tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .tab svg { width: 22px; height: 22px; }
+  .tab.active { color: var(--accent); }
+  .tab .pill {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="phone">
+    <div class="camera"></div>
+
+    <div class="status">
+      <span>05:36</span>
+      <span class="right">
+        <span>5G</span>
+        <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true">
+          <rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor"/>
+          <rect x="4" y="5" width="3" height="7" rx="1" fill="currentColor"/>
+          <rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor"/>
+          <rect x="12" y="0" width="3" height="12" rx="1" fill="currentColor" opacity="0.35"/>
+        </svg>
+        <span>5G</span>
+        <svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true">
+          <rect x="0.5" y="0.5" width="18" height="11" rx="3" fill="none" stroke="currentColor"/>
+          <rect x="2.5" y="2.5" width="12" height="7" rx="1.5" fill="currentColor"/>
+          <rect x="19.5" y="4" width="2" height="4" rx="1" fill="currentColor"/>
+        </svg>
+      </span>
+    </div>
+
+    <div class="appbar">
+      <h1>统计</h1>
+      <svg class="gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3.2"/>
+        <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.04H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.04-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09A1.7 1.7 0 0 0 20.96 10.13H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15z"/>
+      </svg>
+    </div>
+
+    <div class="period-wrap">
+      <div class="period" role="group" aria-label="统计时间范围">
+        <button type="button" class="active" data-compare="true">近 7 天</button>
+        <button type="button" data-compare="true">近 30 天</button>
+        <button type="button" id="moreBtn" aria-expanded="false" aria-haspopup="true">
+          <span id="moreLabel">更多</span>
+          <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>
+        </button>
+      </div>
+      <div class="more-menu" id="moreMenu" role="menu" aria-label="更多时间范围">
+        <button type="button" role="menuitem" data-label="近 90 天" data-compare="true">近 90 天</button>
+        <button type="button" role="menuitem" data-label="近一年" data-compare="true">近一年</button>
+        <button type="button" role="menuitem" data-label="所有时间" data-compare="false">所有时间</button>
+      </div>
+    </div>
+
+    <div class="summary">
+      <div class="metric"><div class="metric-head"><span class="label">训练</span><span class="delta">↑1</span></div><div class="value">2 次</div></div>
+      <div class="metric"><div class="metric-head"><span class="label">组数</span><span class="delta">↑2</span></div><div class="value">2 组</div></div>
+      <div class="metric"><div class="metric-head"><span class="label">容量</span><span class="delta">↑1.2k</span></div><div class="value">2.4k kg</div></div>
+      <div class="metric"><div class="metric-head"><span class="label">时长</span><span class="delta">↑5分</span></div><div class="value">10 分</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>训练分布</h2>
+        <div class="dim-wrap">
+          <button type="button" class="dim-btn" id="dimBtn" aria-expanded="false" aria-haspopup="true">
+            <span id="dimLabel">组数</span>
+            <svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>
+          </button>
+          <div class="dim-menu" id="dimMenu" role="menu" aria-label="雷达图统计维度">
+            <button type="button" role="menuitem" data-dim="时长">时长</button>
+            <button type="button" role="menuitem" data-dim="组数" class="selected">组数</button>
+            <button type="button" role="menuitem" data-dim="容量">容量</button>
+          </div>
+        </div>
+      </div>
+      <svg class="radar" viewBox="0 0 390 320" role="img" aria-label="力训部位雷达图，六边形">
+        <g fill="none" stroke="var(--line)" stroke-width="1">
+          <polygon points="195,120 221,135 221,165 195,180 169,165 169,135"/>
+          <polygon points="195,90 247,120 247,180 195,210 143,180 143,120"/>
+          <polygon points="195,60 272.9,105 272.9,195 195,240 117.1,195 117.1,105"/>
+          <polygon points="195,30 298.9,90 298.9,210 195,270 91.1,210 91.1,90"/>
+          <line x1="195" y1="150" x2="195" y2="30"/>
+          <line x1="195" y1="150" x2="298.9" y2="90"/>
+          <line x1="195" y1="150" x2="298.9" y2="210"/>
+          <line x1="195" y1="150" x2="195" y2="270"/>
+          <line x1="195" y1="150" x2="91.1" y2="210"/>
+          <line x1="195" y1="150" x2="91.1" y2="90"/>
+        </g>
+        <polygon id="prevPoly" points="195,140.4 203.3,145.2 203.3,154.8 195,159.6 186.7,154.8 186.7,145.2" fill="none" stroke="oklch(0.78 0.01 252)" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <polygon id="curPoly" points="195,56.4 269.8,106.8 213.7,160.8 195,164.4 174.2,162 179.4,141" fill="var(--accent)" fill-opacity="0.16" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round"/>
+        <g fill="var(--accent)">
+          <circle class="cur-dot" cx="195" cy="56.4" r="3"/><circle class="cur-dot" cx="269.8" cy="106.8" r="3"/>
+          <circle class="cur-dot" cx="213.7" cy="160.8" r="3"/><circle class="cur-dot" cx="195" cy="164.4" r="3"/>
+          <circle class="cur-dot" cx="174.2" cy="162" r="3"/><circle class="cur-dot" cx="179.4" cy="141" r="3"/>
+        </g>
+        <g fill="var(--muted)" font-size="11">
+          <text x="195" y="10" text-anchor="middle">胸部</text>
+          <text x="316" y="80" text-anchor="start">背部</text>
+          <text x="316" y="220" text-anchor="start">肩部</text>
+          <text x="195" y="290" text-anchor="middle">手臂</text>
+          <text x="74" y="220" text-anchor="end">腿部</text>
+          <text x="74" y="80" text-anchor="end">核心</text>
+        </g>
+      </svg>
+      <div class="legend">
+        <span><i class="cur"></i>当前</span>
+        <span id="prevLegend"><i class="prev"></i>上一期</span>
+      </div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <nav class="bottom">
+      <div class="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span>首页</span>
+      </div>
+      <div class="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+        <span>日历</span>
+      </div>
+      <div class="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 9v6M4 10v4M18 9v6M20 10v4M8 12h8"/></svg>
+        <span>训练</span>
+      </div>
+      <div class="tab active">
+        <div class="pill">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17 10 11l4 4 6-7"/><path d="M4 21h16"/></svg>
+          <span>统计</span>
+        </div>
+      </div>
+      <div class="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.6-7 8-7s8 2.5 8 7"/></svg>
+        <span>我的</span>
+      </div>
+    </nav>
+  </div>
+
+  <script>
+    var moreBtn = document.getElementById('moreBtn');
+    var moreMenu = document.getElementById('moreMenu');
+    var moreLabel = document.getElementById('moreLabel');
+    var periodButtons = document.querySelectorAll('.period button');
+    var dimBtn = document.getElementById('dimBtn');
+    var dimMenu = document.getElementById('dimMenu');
+    var dimLabel = document.getElementById('dimLabel');
+    var curPoly = document.getElementById('curPoly');
+    var curDots = document.querySelectorAll('.cur-dot');
+
+    var dimData = {
+      '时长': { points: '195,96 257.4,114 226.2,168 195,180 137.8,183 158.6,129', dots: [[195,96],[257.4,114],[226.2,168],[195,180],[137.8,183],[158.6,129]] },
+      '组数': { points: '195,56.4 269.8,106.8 213.7,160.8 195,164.4 174.2,162 179.4,141', dots: [[195,56.4],[269.8,106.8],[213.7,160.8],[195,164.4],[174.2,162],[179.4,141]] },
+      '容量': { points: '195,48 262.5,111 221,165 195,174 153.4,174 163.8,132', dots: [[195,48],[262.5,111],[221,165],[195,174],[153.4,174],[163.8,132]] }
+    };
+
+    function setCompare(on) {
+      document.body.classList.toggle('no-compare', !on);
+    }
+
+    function closeMenu() {
+      moreMenu.classList.remove('open');
+      moreBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    function closeDimMenu() {
+      dimMenu.classList.remove('open');
+      dimBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    function applyDim(name) {
+      var data = dimData[name];
+      if (!data) return;
+      dimLabel.textContent = name;
+      curPoly.setAttribute('points', data.points);
+      curDots.forEach(function (dot, i) {
+        dot.setAttribute('cx', data.dots[i][0]);
+        dot.setAttribute('cy', data.dots[i][1]);
+      });
+      dimMenu.querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.dim === name);
+      });
+    }
+
+    periodButtons.forEach(function (btn) {
+      if (btn === moreBtn) return;
+      btn.addEventListener('click', function () {
+        periodButtons.forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        moreLabel.textContent = '更多';
+        setCompare(true);
+        closeMenu();
+      });
+    });
+
+    moreBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      closeDimMenu();
+      var open = moreMenu.classList.toggle('open');
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+
+    moreMenu.querySelectorAll('button').forEach(function (item) {
+      item.addEventListener('click', function () {
+        moreLabel.textContent = item.dataset.label;
+        periodButtons.forEach(function (b) { b.classList.remove('active'); });
+        moreBtn.classList.add('active');
+        setCompare(item.dataset.compare === 'true');
+        closeMenu();
+      });
+    });
+
+    dimBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      closeMenu();
+      var open = dimMenu.classList.toggle('open');
+      dimBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+
+    dimMenu.querySelectorAll('button').forEach(function (item) {
+      item.addEventListener('click', function () {
+        applyDim(item.dataset.dim);
+        closeDimMenu();
+      });
+    });
+
+    document.addEventListener('click', function (e) {
+      if (!moreMenu.contains(e.target)) closeMenu();
+      if (!dimMenu.contains(e.target)) closeDimMenu();
+    });
+  </script>
+</body>
+</html>

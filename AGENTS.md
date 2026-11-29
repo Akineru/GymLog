@@ -25,19 +25,22 @@ README 面向 GitHub 公开；本文件与 `docs/` 是内部开发文档，可�
 
 本地离线的 Android 力量训练记录应用。单 Activity，Kotlin + Jetpack Compose + Room，无账号、无网络同步，界面中文。启动器中文「练有所迹」/英文 Traivol，包名 `com.example.gymlog`，数据库 `gymlog.db`。用户用简体中文沟通。版本说明写在 `ui/settings/ReleaseNotes.kt` 的 `ReleaseHistory.notes`，新版本插最上面。
 
-## 2. 当前项目状态（2026-11-28 核对源码）
+## 2. 当前项目状态（2026-11-29 核对源码）
 
 | 项 | 当前值 |
 | --- | --- |
-| versionCode / versionName | **25 / 1.6.5**（已发版 2026-11-28） |
-| Room 版本 | **26**，迁移链 1→…→26（25 个 Migration） |
-| 备份格式 | `format = gymlog`，**VERSION = 3** |
+| versionCode / versionName | **26 / 1.6.6**（已发版 2026-11-29） |
+| Room 版本 | **28**，迁移链 1→…→28（27 个 Migration；26→27 含有氧阶段 1–2，27→28 把定稿的 8 条有氧动作类型同步到已升级过的旧库） |
+| 备份格式 | `format = gymlog`，**VERSION = 4**（含 `cardioRecords`、实例 UUID / `sortOrder` / 分类快照；v1–v3 仍可导入） |
+| 草稿格式 | **v2**（`filesDir/session_draft_v2.json`，含实例 UUID / sortOrder / 类型与分类快照 / 有氧录入值）；v1 `session_draft.json` 只读兼容，规则见 `docs/business-rules.md` |
 | 负重模式 | **4 种**：`WEIGHTED` / `BODYWEIGHT` / `BODYWEIGHT_PLUS` / `PLATE`（配重片） |
 | 数据集动作 | **1283** 条 |
-| 单测基线 | **90 类 / 478 用例 / 0 失败**（2026-11-28 实测） |
+| 单测基线 | **105 类 / 596 用例 / 0 失败**（2026-11-29 雷达全局归一化 + 百分比刻度实测） |
 | Git | master，已推送 origin；stash `stash@{0}: On liquid-glass-home: ide-noise` |
 
-1.6.5 已包含 1.6.4 之后的「配重片完善」（插片明细持久化 Room 25→26、备份 v3、首次进入按重量反推，commit `a2ef5e7`）与热力图标注/布局优化，已升版本号并打 tag 发版。
+1.6.6（2026-11-29）是有氧版本：数据层、草稿 v2、备份 v4、训练中有氧录入（`CardioBlock`）、历史卡片、日历（纯有氧日）、动作详情有氧历史、统计页六维力训雷达（组数/容量/时长、全局统一归一化、点维度看真实数值）全部随该版本发版。
+
+1.6.5 包含 1.6.4 之后的「配重片完善」（插片明细持久化 Room 25→26、备份 v3、首次进入按重量反推，commit `a2ef5e7`）与热力图标注/布局优化。
 
 技术栈：Kotlin 2.2.10，AGP 9.4.1，Compose BOM 2026.02.01，Room 2.8.5 + KSP，minSdk 24 / target 37，core library desugaring，Robolectric 4.17。JDK 用本机 Android Studio JBR（OpenJDK 25）。更多见 `docs/project-status.md`。
 
@@ -56,7 +59,7 @@ README 面向 GitHub 公开；本文件与 `docs/` 是内部开发文档，可�
 ## 4. 核心开发约束（不可违反）
 
 1. **数据库**：升级只用 Room `Migration`，禁止 `fallbackToDestructiveMigration`，禁止为改表卸载/清空用户数据。改库前读 `docs/database.md`。
-2. **备份**：只加可选字段，旧文件必须能导入；照片墙**永不进**备份。当前 `VERSION = 3`，v1/v2 缺键安全降级；新备份在旧版 App 上判 `UNSUPPORTED` 是必然代价。
+2. **备份**：只加可选字段，旧文件必须能导入；照片墙**永不进**备份。当前 `VERSION = 4`，v1–v3 缺键安全降级（类型回落 STRENGTH、实例 UUID/分类快照保持 null、`sortOrder` 回落 `exerciseOrder`、有氧为空）；v4 在旧版 App 上判 `UNSUPPORTED` 是必然代价。
 3. **导航**：不引入 Navigation Compose；`Screen` 是 `GymLogApp.kt` 的内存状态。
 4. **清除数据**：用户点「清除本地数据」是唯一允许清训练库表的路径，保留两步确认；**不清**照片墙文件与行。
 5. **通知**：不是第二套计时；不得在通知/服务里另起计时。清理只在 `activeDraft` 清空时（保存成功/舍弃/删除），保存失败不清理。
@@ -67,8 +70,9 @@ README 面向 GitHub 公开；本文件与 `docs/` 是内部开发文档，可�
 
 ## 5. 数据库修改要求
 
-- 当前 Room **26**；加列一律 additive、可空或带默认值；不删表、不重建含用户数据的表。
+- 当前 Room **28**；加列一律 additive、可空或带默认值；不删表、不重建含用户数据的表。
 - `MIGRATION_25_26` 加 `workout_sets` 配重片三列，带 `PRAGMA table_info` 存在性检查、可重复执行。
+- `MIGRATION_26_27` 含三部分且都幂等：`exercises.trackingType`、组/时长表的实例身份与顺序列、`cardio_records` 新表；后续有氧阶段继续在该迁移内补列，不新增版本号。
 - **迁移里不能指望 CASCADE**：Room 迁移期间不开启外键，删 `exercises` 行必须自己清五张子表（历史事故见 `docs/database.md`）。
 - 改版本号后，7 个显式列迁移的测试要补最新 Migration，否则报找不到迁移。
 - 直接 adb 改数据库必须含 `gymlog.db` + `-wal` + `-shm` 三件套并先 force-stop（2026-11-02 因只换主库丢过数据）。
@@ -76,7 +80,7 @@ README 面向 GitHub 公开；本文件与 `docs/` 是内部开发文档，可�
 
 ## 6. 测试与构建
 
-- 单测：`:app:testDebugUnitTest`（Robolectric / sdk 34 / 内存 Room，不覆盖界面导航）。基线 478 用例全通过。
+- 单测：`:app:testDebugUnitTest`（Robolectric / sdk 34 / 内存 Room，不覆盖界面导航）。基线 105 类 / 596 用例全通过。
 - 命令行 Gradle（wrapper 下载失败时用本机已解压版）：
   `JAVA_HOME="D:\Android studio\jbr" C:\Users\75192\.gradle\wrapper\dists\gradle-9.6.0-bin\42k10rwplmzkhuboz9kdazi7s\gradle-9.6.0\bin\gradle.bat`
 - Release：`:app:assembleRelease --no-daemon --max-workers=1`；**release optimization 已关闭**（开启会启动即 `IllegalAccessError`）。仓库无 signingConfig，release 未签名；安装/分发用 `:app:assembleDebug` 的 debug 包。

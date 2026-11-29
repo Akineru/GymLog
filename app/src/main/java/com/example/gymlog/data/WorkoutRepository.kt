@@ -14,11 +14,22 @@ data class SessionExercise(
     val exercise: ExerciseEntity,
     val sets: List<WorkoutSetEntity>,
     val durationMillis: Long? = null,
+    /** 动作实例 UUID；旧记录没有（null），不猜测。 */
+    val exerciseDraftId: String? = null,
+    /** 与有氧共用的显示顺序。纯力量会话仍按部位分组显示。 */
+    val sortOrder: Int = 0,
+    /** 记录当时的肌群分类快照；旧记录为 null。 */
+    val bodyCategoryIdSnapshot: String? = null,
 )
 
 data class SessionDetail(
     val session: WorkoutSessionEntity,
+    /**
+     * 力量实例。有氧会话的这里为空；混合会话请与 [cardioRecords] 一起按
+     * [SessionExercise.sortOrder] / [CardioRecordEntity.sortOrder] 归并显示。
+     */
     val exercises: List<SessionExercise>,
+    val cardioRecords: List<CardioRecordEntity> = emptyList(),
 )
 
 data class SessionSetDraft(
@@ -33,10 +44,39 @@ data class SessionSetDraft(
     val platePerSideKg: List<Double> = emptyList(),
 )
 
+/**
+ * 一个力量动作实例的待保存数据。
+ *
+ * [exerciseDraftId] 是实例身份：同一个动作加两次必须传两个不同的值。默认给随机 UUID 只是为了
+ * 让调用方不必手写；真实草稿用的是 `DraftExerciseUi.id`，由编辑页在添加动作时生成并持久化。
+ */
 data class SessionExerciseDraft(
     val exercise: ExerciseEntity,
     val sets: List<SessionSetDraft>,
     val durationMillis: Long? = null,
+    val exerciseDraftId: String = UUID.randomUUID().toString(),
+    /** 在整次训练里的显示顺序（力量与有氧共用一套序号）。 */
+    val sortOrder: Int = 0,
+    /** 添加/上次保存时的肌群分类快照；null 表示旧数据，继续保持 null。 */
+    val bodyCategoryIdSnapshot: String? = null,
+)
+
+/**
+ * 一个有氧动作实例的待保存数据。
+ *
+ * 有氧不产生 `workout_sets` 行，也不写动作耗时表：自己的 [durationMillis] 就是统计口径。
+ * [trackingType] 用添加动作时冻结的类型，而不是动作库当前类型。
+ */
+data class SessionCardioDraft(
+    val exercise: ExerciseEntity,
+    val trackingType: TrackingType,
+    val durationMillis: Long,
+    val distanceMeters: Long? = null,
+    val rounds: Int? = null,
+    val repsPerRound: Int? = null,
+    val note: String? = null,
+    val exerciseDraftId: String = UUID.randomUUID().toString(),
+    val sortOrder: Int = 0,
 )
 
 class WorkoutRepository(
@@ -44,6 +84,7 @@ class WorkoutRepository(
     private val exerciseDao: ExerciseDao,
     private val bodyRecordDao: BodyRecordDao,
     private val exerciseDurationDao: ExerciseDurationDao? = null,
+    private val cardioRecordDao: CardioRecordDao? = null,
     /**
      * 做组 PR 的最低次数，默认取 [PersonalRecordLogic.DEFAULT_MIN_WORKING_REPS]。
      *
@@ -53,18 +94,32 @@ class WorkoutRepository(
     private val workingPrMinRepsProvider: () -> Int = {
         PersonalRecordLogic.DEFAULT_MIN_WORKING_REPS
     },
-    /** 仅用于把批量 PR 写入放进一个事务；单测里可以传 null。 */
+    /** 仅用于把一次保存（Session + 组 + 有氧 + 时长）放进一个事务；单测里可以传 null。 */
     private val database: GymLogDatabase? = null,
 ) {
     fun observeHistory(): Flow<List<SessionDetail>> {
         val durations = exerciseDurationDao?.observeAll() ?: flowOf(emptyList())
-        return combine(sessionDao.observeAllWithSets(), durations) { rows, durationRows ->
-            rows.toDetails(durationRows.groupBy { it.sessionId })
+        val cardio = cardioRecordDao?.observeAll() ?: flowOf(emptyList())
+        return combine(
+            sessionDao.observeAllWithSets(),
+            durations,
+            cardio,
+        ) { rows, durationRows, cardioRows ->
+            rows.toDetails(
+                durationRows.groupBy { it.sessionId },
+                cardioRows.groupBy { it.sessionId },
+            )
         }.flowOn(Dispatchers.IO)
     }
 
     fun observeAllSetsForPr(): Flow<List<SetForPrRow>> {
         return sessionDao.observeAllSetsForPr().flowOn(Dispatchers.IO)
+    }
+
+    /** 某个动作的有氧历史，日期倒序；没有注入有氧 DAO 时为空流（单测/旧构造兼容）。 */
+    fun observeCardioForExercise(exerciseId: String): Flow<List<CardioRecordEntity>> {
+        val dao = cardioRecordDao ?: return flowOf(emptyList())
+        return dao.observeForExercise(exerciseId).flowOn(Dispatchers.IO)
     }
 
     fun observeTrainedPartsByDate(
@@ -106,26 +161,38 @@ class WorkoutRepository(
     suspend fun loadSession(id: String): SessionDetail? {
         val row = sessionDao.getWithSets(id) ?: return null
         val durations = exerciseDurationDao?.forSession(id).orEmpty()
+        val cardio = cardioRecordDao?.forSession(id).orEmpty()
         return listOf(row)
-            .toDetails(mapOf(id to durations))
+            .toDetails(mapOf(id to durations), mapOf(id to cardio))
             .firstOrNull()
     }
 
+    /**
+     * 保存一次训练（新建或覆盖编辑）。
+     *
+     * 数据链路：Session → `workout_sets`（力量） → `cardio_records`（有氧） → `exercise_durations`
+     * （力量动作耗时）。四者在同一个事务里写入或替换，避免出现「有 Session 没有组」或
+     * 「组还在、耗时已经没了」的半截状态。
+     *
+     * 有氧与力量可以同时存在，也可以只有其中一种；两边都为空才算失败。
+     * 没有有效组的力量实例直接丢弃（不报错、不产生孤立耗时）；没有时长的有氧实例同样不落库。
+     *
+     * 编辑已有 Session 时，旧库里「本来就没有对应力量组」的耗时行（旧版两次事务之间被中断留下的）
+     * 会原样保留，见 [orphanDurationRows]；用户主动删掉的动作仍按本次替换删除。
+     */
     suspend fun saveSession(
         sessionId: String?,
         dateEpochDay: Long,
         note: String,
         exercises: List<SessionExerciseDraft>,
+        cardioRecords: List<SessionCardioDraft> = emptyList(),
         durationMillis: Long = 0L,
     ): Result<String> {
-        if (exercises.isEmpty()) {
-            return Result.failure(IllegalArgumentException("NO_EXERCISES"))
-        }
         val validated = ArrayList<WorkoutSetEntity>()
-        exercises.forEachIndexed { exerciseIndex, draft ->
-            if (draft.sets.isEmpty()) {
-                return Result.failure(IllegalArgumentException("NO_SETS"))
-            }
+        val savedInstances = ArrayList<SessionExerciseDraft>()
+        exercises.forEach { draft ->
+            // 空力量实例不保存：没有勾选任何一组就等于没做，连耗时行也不该留下。
+            if (draft.sets.isEmpty()) return@forEach
             draft.sets.forEachIndexed { index, set ->
                 val weight = WeightLogic.storedWeightKg(
                     set.mode,
@@ -149,7 +216,7 @@ class WorkoutRepository(
                     id = set.id,
                     sessionId = "",
                     exerciseId = draft.exercise.id,
-                    exerciseOrder = exerciseIndex,
+                    exerciseOrder = draft.sortOrder,
                     setIndex = index + 1,
                     weightMode = set.mode.name,
                     weightKg = storedKg,
@@ -163,16 +230,63 @@ class WorkoutRepository(
                     } else {
                         null
                     },
+                    exerciseDraftId = draft.exerciseDraftId,
+                    sortOrder = draft.sortOrder,
                 )
             }
+            savedInstances += draft
+        }
+
+        val validatedCardio = ArrayList<CardioRecordEntity>()
+        cardioRecords.forEach { draft ->
+            if (draft.exerciseDraftId.isBlank()) {
+                return Result.failure(IllegalArgumentException("EXERCISE_DRAFT_ID_REQUIRED"))
+            }
+            // 没有时长的有氧还没形成记录（例如只添加了动作），不落库。
+            if (draft.durationMillis <= 0L) return@forEach
+            val distance = draft.distanceMeters
+            // 0 与负数都是「填了个空值」：没记录请传 null，不把 0 当没填
+            if (distance != null && distance <= 0L) {
+                return Result.failure(IllegalArgumentException("BAD_CARDIO_DISTANCE"))
+            }
+            draft.rounds?.let { rounds ->
+                if (rounds <= 0) return Result.failure(IllegalArgumentException("BAD_CARDIO_ROUNDS"))
+            }
+            draft.repsPerRound?.let { reps ->
+                if (reps <= 0) return Result.failure(IllegalArgumentException("BAD_CARDIO_REPS"))
+            }
+            validatedCardio += CardioRecordEntity(
+                id = "cardio-${draft.exerciseDraftId}",
+                sessionId = "",
+                exerciseId = draft.exercise.id,
+                exerciseNameSnapshot = draft.exercise.originalOrName(),
+                trackingTypeSnapshot = draft.trackingType.storage,
+                exerciseDraftId = draft.exerciseDraftId,
+                dateEpochDay = dateEpochDay,
+                durationMillis = draft.durationMillis,
+                distanceMeters = distance,
+                rounds = draft.rounds,
+                repsPerRound = draft.repsPerRound,
+                note = draft.note?.trim()?.ifEmpty { null },
+                sortOrder = draft.sortOrder,
+            )
+        }
+
+        if (validated.isEmpty() && validatedCardio.isEmpty()) {
+            // 既没有有效力量组、也没有有氧记录：保持原来的提示语义。
+            return Result.failure(
+                IllegalArgumentException(if (exercises.isEmpty()) "NO_EXERCISES" else "NO_SETS"),
+            )
         }
 
         val previousExerciseIds = sessionId?.let { loadSession(it) }
-            ?.exercises
-            ?.map { it.exercise.id }
+            ?.let { detail ->
+                detail.exercises.map { it.exercise.id } + detail.cardioRecords.map { it.exerciseId }
+            }
             .orEmpty()
         val id = sessionId ?: UUID.randomUUID().toString()
         val createdAt = sessionId?.let { sessionDao.getCreatedAt(it) } ?: System.currentTimeMillis()
+        val now = System.currentTimeMillis()
         val session = WorkoutSessionEntity(
             id = id,
             dateEpochDay = dateEpochDay,
@@ -180,30 +294,83 @@ class WorkoutRepository(
             createdAt = createdAt,
             durationMillis = durationMillis.coerceAtLeast(0L),
         )
-        sessionDao.replaceSession(session, validated.map { it.copy(sessionId = id) })
-        val durationRows = exercises.mapIndexedNotNull { order, draft ->
-            val duration = draft.durationMillis?.takeIf { it > 0L } ?: return@mapIndexedNotNull null
+        // 有氧行的日期跟随 Session：改期时同事务一起改，统计不会落到旧日期。
+        val cardioRows = validatedCardio.map {
+            it.copy(sessionId = id, dateEpochDay = dateEpochDay, createdAt = now, updatedAt = now)
+        }
+        // 只为真正保存下来的力量实例写耗时，空实例不会留下孤儿行。
+        val durationRows = savedInstances.mapNotNull { draft ->
+            val duration = draft.durationMillis?.takeIf { it > 0L } ?: return@mapNotNull null
             ExerciseDurationEntity(
-                id = "$id-$order",
+                id = "$id-${draft.exerciseDraftId}",
                 sessionId = id,
                 exerciseId = draft.exercise.id,
-                exerciseOrder = order,
+                exerciseOrder = draft.sortOrder,
                 durationMillis = duration,
-                createdAt = System.currentTimeMillis(),
+                createdAt = now,
+                exerciseDraftId = draft.exerciseDraftId,
+                bodyCategoryIdSnapshot = draft.bodyCategoryIdSnapshot,
+                sortOrder = draft.sortOrder,
             )
         }
-        exerciseDurationDao?.replaceForSession(id, durationRows)
+        val write: suspend () -> Unit = {
+            // 必须在替换之前读旧数据（同一事务内，读到的就是本次即将被覆盖的那一份）：
+            // 旧库里「本来就没有对应力量组」的耗时行原样带回，编辑保存不会把它删掉。
+            val preserved = if (sessionId == null) {
+                emptyList()
+            } else {
+                orphanDurationRows(sessionId, durationRows)
+            }
+            sessionDao.replaceSession(session, validated.map { it.copy(sessionId = id) })
+            cardioRecordDao?.replaceForSession(id, cardioRows)
+            exerciseDurationDao?.replaceForSession(id, durationRows + preserved)
+        }
+        val db = database
+        if (db != null) db.withTransaction { write() } else write()
         refreshPersonalRecords(
             (previousExerciseIds + exercises.map { it.exercise.id }).distinct(),
         )
         return Result.success(id)
     }
 
+    /**
+     * 找出旧数据里「没有任何对应力量组」的耗时行，供保存时原样写回。
+     *
+     * 匹配规则与 [toDetail] 的实例组装完全一致：有 `exerciseDraftId` 时按它匹配，
+     * 旧行（UUID 为 null）退回 `exerciseId + exerciseOrder`；不猜测、不生成 UUID。
+     *
+     * 只挑保存**之前**就已经没有组的行 —— 用户主动删掉的动作在保存前是有组的，
+     * 因此仍会随本次替换一起删除。返回的行不做任何改写（id / 时长 / 分类快照 / 动作都保留）。
+     */
+    private suspend fun orphanDurationRows(
+        sessionId: String,
+        newRows: List<ExerciseDurationEntity>,
+    ): List<ExerciseDurationEntity> {
+        val dao = exerciseDurationDao ?: return emptyList()
+        val oldSets = sessionDao.getWithSets(sessionId)?.sets.orEmpty()
+        val newIds = newRows.mapTo(HashSet()) { it.id }
+        return dao.forSession(sessionId).filter { row ->
+            if (row.id in newIds) return@filter false
+            val hasInstance = oldSets.any { set ->
+                if (row.exerciseDraftId != null) {
+                    set.exerciseDraftId == row.exerciseDraftId
+                } else {
+                    set.exerciseDraftId == null &&
+                        set.exerciseId == row.exerciseId &&
+                        set.exerciseOrder == row.exerciseOrder
+                }
+            }
+            !hasInstance
+        }
+    }
+
     suspend fun deleteSession(session: WorkoutSessionEntity) {
-        val exerciseIds = loadSession(session.id)
-            ?.exercises
-            ?.map { it.exercise.id }
+        val detail = loadSession(session.id)
+        val exerciseIds = detail
+            ?.let { it.exercises.map { item -> item.exercise.id } + it.cardioRecords.map { row -> row.exerciseId } }
             .orEmpty()
+        // cardio_records / workout_sets / exercise_durations 都是 sessionId 上的 CASCADE，
+        // 删除 Session 行时由外键一并清掉。
         sessionDao.deleteSession(session)
         refreshPersonalRecords(exerciseIds)
     }
@@ -324,6 +491,7 @@ class WorkoutRepository(
 
     private suspend fun List<SessionWithSets>.toDetails(
         durationsBySession: Map<String, List<ExerciseDurationEntity>> = emptyMap(),
+        cardioBySession: Map<String, List<CardioRecordEntity>> = emptyMap(),
     ): List<SessionDetail> {
         val ids = flatMap { row -> row.sets.map { it.exerciseId } }.distinct()
         val exercises = if (ids.isEmpty()) {
@@ -331,42 +499,90 @@ class WorkoutRepository(
         } else {
             sessionDao.getExercisesByIds(ids).associateBy { it.id }
         }
-        return map { it.toDetail(exercises, durationsBySession[it.session.id].orEmpty()) }
+        return map { row ->
+            row.toDetail(
+                exercises = exercises,
+                durations = durationsBySession[row.session.id].orEmpty(),
+                cardio = cardioBySession[row.session.id].orEmpty(),
+            )
+        }
     }
 
+    /**
+     * 组装一次训练的详情。
+     *
+     * 力量实例按 `exerciseDraftId` 分组（旧行没有 UUID 时退回 `exerciseId + exerciseOrder`），
+     * 不再用 `exerciseId` 去重——同一个动作重复添加会得到两个独立实例。
+     *
+     * 顺序规则：纯力量会话沿用部位分组；有有氧的会话按统一的 `sortOrder` 排序，两个列表的
+     * `sortOrder` 都取自同一次训练里的位置，调用方可以按它归并显示。
+     */
     private fun SessionWithSets.toDetail(
         exercises: Map<String, ExerciseEntity>,
         durations: List<ExerciseDurationEntity>,
+        cardio: List<CardioRecordEntity>,
     ): SessionDetail {
-        val grouped = sets.groupBy { it.exerciseId }
-        val order = sets.sortedWith(compareBy({ it.exerciseOrder }, { it.setIndex }))
-            .map { it.exerciseId }
-            .distinct()
+        val strength = strengthInstances(exercises, durations)
+        val ordered = if (cardio.isEmpty()) {
+            strength.sortedGroupingBodyPart {
+                ExerciseClassification.exerciseGroupingKey(it.exercise)
+            }
+        } else {
+            strength.sortedWith(
+                compareBy<SessionExercise> { it.sortOrder }
+                    .thenBy { it.exercise.name },
+            )
+        }
         return SessionDetail(
             session = session,
-            exercises = order.mapIndexed { index, exerciseId ->
-                val entity = exercises[exerciseId] ?: ExerciseEntity(
-                    id = exerciseId,
-                    name = "未知动作",
-                    originalName = "未知动作",
-                    bodyPart = BodyPart.OTHER.name,
-                    equipmentType = EquipmentType.OTHER.name,
-                    weightMode = WeightMode.WEIGHTED.name,
-                    isCustom = true,
-                    aliases = null,
-                    createdAt = 0L,
-                )
-                SessionExercise(
-                    exercise = entity,
-                    sets = grouped[exerciseId].orEmpty().sortedBy { it.setIndex },
-                    durationMillis = durations
-                        .firstOrNull { it.exerciseOrder == index }
-                        ?.durationMillis,
-                )
-            }.sortedGroupingBodyPart {
-                ExerciseClassification.exerciseGroupingKey(it.exercise)
-            },
+            exercises = ordered,
+            cardioRecords = cardio.sortedWith(
+                compareBy<CardioRecordEntity> { it.sortOrder }
+                    .thenBy { it.createdAt },
+            ),
         )
+    }
+
+    private fun SessionWithSets.strengthInstances(
+        exercises: Map<String, ExerciseEntity>,
+        durations: List<ExerciseDurationEntity>,
+    ): List<SessionExercise> {
+        // 旧数据没有实例 UUID：用 (exerciseId, exerciseOrder) 作为退化的分组键，不生成 UUID。
+        data class InstanceKey(val draftId: String?, val exerciseId: String, val exerciseOrder: Int)
+
+        val grouped = sets.groupBy {
+            InstanceKey(it.exerciseDraftId, it.exerciseId, it.exerciseOrder)
+        }
+        return grouped.map { (key, rows) ->
+            val entity = exercises[key.exerciseId] ?: ExerciseEntity(
+                id = key.exerciseId,
+                name = "未知动作",
+                originalName = "未知动作",
+                bodyPart = BodyPart.OTHER.name,
+                equipmentType = EquipmentType.OTHER.name,
+                weightMode = WeightMode.WEIGHTED.name,
+                isCustom = true,
+                aliases = null,
+                createdAt = 0L,
+            )
+            val durationRow = if (key.draftId != null) {
+                durations.firstOrNull { it.exerciseDraftId == key.draftId }
+            } else {
+                durations.firstOrNull {
+                    it.exerciseDraftId == null &&
+                        it.exerciseOrder == key.exerciseOrder &&
+                        it.exerciseId == key.exerciseId
+                }
+            }
+            SessionExercise(
+                exercise = entity,
+                sets = rows.sortedBy { it.setIndex },
+                durationMillis = durationRow?.durationMillis,
+                exerciseDraftId = key.draftId,
+                sortOrder = rows.minOf { it.sortOrder },
+                bodyCategoryIdSnapshot = durationRow?.bodyCategoryIdSnapshot,
+            )
+        }
     }
 
     companion object {

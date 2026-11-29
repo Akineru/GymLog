@@ -12,7 +12,10 @@ abstract class ExerciseDurationDao {
     @Query("SELECT * FROM exercise_durations ORDER BY createdAt ASC")
     abstract fun observeAll(): Flow<List<ExerciseDurationEntity>>
 
-    @Query("SELECT * FROM exercise_durations WHERE sessionId = :sessionId ORDER BY exerciseOrder ASC")
+    @Query(
+        "SELECT * FROM exercise_durations WHERE sessionId = :sessionId " +
+            "ORDER BY sortOrder ASC, exerciseOrder ASC",
+    )
     abstract suspend fun forSession(sessionId: String): List<ExerciseDurationEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

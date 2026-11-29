@@ -87,6 +87,7 @@ import com.example.gymlog.data.MuscleMapLogic
 import com.example.gymlog.data.MuscleRole
 import com.example.gymlog.data.WeightMode
 import com.example.gymlog.data.PersonalRecordLogic
+import com.example.gymlog.data.TrackingType
 import com.example.gymlog.data.displayName
 import com.example.gymlog.ui.muscle.MuscleFigure
 import com.example.gymlog.ui.theme.BrandAccent
@@ -266,8 +267,8 @@ fun ExerciseLibraryScreen(
     if (showAddDialog) {
         AddExerciseDialog(
             onDismiss = { showAddDialog = false },
-            onConfirm = { name, part, equipment, mode, muscles ->
-                viewModel.addCustomExercise(name, part, equipment, mode, "", muscles)
+            onConfirm = { name, part, equipment, mode, trackingType, muscles ->
+                viewModel.addCustomExercise(name, part, equipment, mode, "", muscles, trackingType)
                 showAddDialog = false
             },
         )
@@ -456,12 +457,14 @@ private fun AddExerciseDialog(
         ExerciseClassification.BodyCategory,
         ExerciseClassification.EquipmentCategory,
         WeightMode,
+        TrackingType,
         List<MuscleLink>,
     ) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     var bodyPart by remember { mutableStateOf(ExerciseClassification.CHEST) }
     var equipment by remember { mutableStateOf(ExerciseClassification.equipmentStandard.first()) }
+    var trackingType by remember { mutableStateOf(TrackingType.STRENGTH) }
     var primary by remember { mutableStateOf(setOf<String>()) }
     var secondary by remember { mutableStateOf(setOf<String>()) }
     var musclesDialog by remember { mutableStateOf(false) }
@@ -528,6 +531,17 @@ private fun AddExerciseDialog(
                     onSelect = { bodyPart = it },
                 )
                 Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.tracking_type_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowChipBlock(
+                    options = TrackingType.entries.map { it to trackingTypeLabel(it) },
+                    selected = trackingType,
+                    onSelect = { trackingType = it },
+                )
+                Spacer(Modifier.height(6.dp))
                 PickerRow(
                     label = stringResource(R.string.filter_equipment),
                     value = equipment.labelZh,
@@ -543,7 +557,14 @@ private fun AddExerciseDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onConfirm(name, bodyPart, equipment, WeightMode.WEIGHTED, linksFrom(primary, secondary))
+                    onConfirm(
+                        name,
+                        bodyPart,
+                        equipment,
+                        WeightMode.WEIGHTED,
+                        trackingType,
+                        linksFrom(primary, secondary),
+                    )
                 },
                 enabled = name.isNotBlank(),
                 shape = RoundedCornerShape(10.dp),
@@ -738,6 +759,14 @@ private fun <T> FlowChipBlock(
             )
         }
     }
+}
+
+@Composable
+internal fun trackingTypeLabel(type: TrackingType): String = when (type) {
+    TrackingType.STRENGTH -> stringResource(R.string.tracking_type_strength)
+    TrackingType.CARDIO_CONTINUOUS -> stringResource(R.string.tracking_type_cardio_continuous)
+    TrackingType.CARDIO_INTERVAL -> stringResource(R.string.tracking_type_cardio_interval)
+    TrackingType.CARDIO_UNKNOWN -> stringResource(R.string.tracking_type_cardio_unknown)
 }
 
 internal fun equipmentLabel(value: String): String {

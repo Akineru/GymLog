@@ -58,6 +58,10 @@ object CalendarDayPartsLogic {
             if (count == 0) continue
             labels[day] = if (count < ordered.size) "$text…" else text
         }
+        // 纯有氧日没有力量容量，补一个「有氧」标签，和日历色保持一致
+        for (day in CalendarDayColorLogic.cardioMillisByDay(sessions).keys) {
+            if (day !in labels) labels[day] = CalendarColorCategory.CARDIO.labelZh
+        }
         return labels
     }
 }

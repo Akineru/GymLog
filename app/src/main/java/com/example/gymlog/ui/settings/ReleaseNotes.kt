@@ -17,6 +17,44 @@ data class ReleaseNote(
 object ReleaseHistory {
     val notes: List<ReleaseNote> = listOf(
         ReleaseNote(
+            versionName = "1.6.6",
+            date = "2026年11月29日",
+            sections = listOf(
+                ReleaseSection(
+                    title = "有氧训练",
+                    items = listOf(
+                        "训练里能加有氧动作了：持续型记时间和距离，间歇型记组数、次数和暂停。",
+                        "加进训练后自动开始计时，时间格实时走；框左边的小按钮可以暂停和继续。",
+                        "有氧卡片可以标完成，最右一列点一下就是绿色，和力量动作的完成一样。",
+                    ),
+                ),
+                ReleaseSection(
+                    title = "历史与日历",
+                    items = listOf(
+                        "训练卡片里，有氧和力量按录入顺序混排，各自带自己的数据。",
+                        "只做了有氧的那天，日历也会上色，并显示「有氧」；配色可以在日历配色里单独设。",
+                        "动作详情的历史分成力量和最近的有氧记录两段。",
+                    ),
+                ),
+                ReleaseSection(
+                    title = "统计",
+                    items = listOf(
+                        "六维训练分布改成统一百分比：本期和上期一起取最大值当满圈，一眼看出涨了还是掉了。",
+                        "点雷达图上的任意维度，会显示这个部位本期和上期的真实数值。",
+                        "顶部四张卡改成「标题 / 数值 / 变化」，窄屏不再被挤成一字一行。",
+                    ),
+                ),
+                ReleaseSection(
+                    title = "数据与兼容",
+                    items = listOf(
+                        "备份升级到 v4：新增有氧记录，v1–v3 的旧备份仍然可以正常导入。",
+                        "草稿升级到 v2：训练中有氧的录入值、完成状态都能恢复；旧草稿仍能读。",
+                        "数据库升级到 28，全部走迁移，不需要清除数据。",
+                    ),
+                ),
+            ),
+        ),
+        ReleaseNote(
             versionName = "1.6.5",
             date = "2026年11月28日",
             sections = listOf(

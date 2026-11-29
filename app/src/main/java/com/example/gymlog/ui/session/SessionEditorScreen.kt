@@ -1,6 +1,7 @@
 package com.example.gymlog.ui.session
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -48,6 +49,8 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -107,7 +110,9 @@ import com.example.gymlog.data.ExerciseClassification
 import com.example.gymlog.data.ExerciseMediaView
 import com.example.gymlog.data.PlateBar
 import com.example.gymlog.data.PlateLogic
+import com.example.gymlog.data.RecordTemplate
 import com.example.gymlog.data.TimerAlerts
+import com.example.gymlog.data.TrackingType
 import com.example.gymlog.data.TrainingTimerLogic
 import com.example.gymlog.data.WeightLogic
 import com.example.gymlog.data.WorkoutClockLogic
@@ -130,6 +135,9 @@ import kotlinx.coroutines.launch
 
 private val dateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
+
+/** 有氧距离上下箭头一次走 0.5 公里。 */
+private const val DISTANCE_STEP_METERS = 500L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -209,6 +217,13 @@ fun SessionEditorScreen(
             onToggleExerciseCollapsed = viewModel::toggleExerciseCollapsed,
             onFinishExercise = viewModel::finishExercise,
             onOpenPlates = { exerciseId, setId -> plateTarget = exerciseId to setId },
+            onCardioDistance = viewModel::onCardioDistanceChange,
+            onCardioRounds = viewModel::onCardioRoundsChange,
+            onCardioReps = viewModel::onCardioRepsChange,
+            onCardioNote = viewModel::onCardioNoteChange,
+            onCardioDurationChange = viewModel::setCardioDuration,
+            onCardioToggleTimer = viewModel::toggleCardioTimer,
+            onCardioToggleCompleted = viewModel::toggleCardioCompleted,
             modifier = Modifier.imePadding(),
         )
     }
@@ -398,9 +413,17 @@ private fun TrainingSessionPage(
     onToggleExerciseCollapsed: (String) -> Unit,
     onFinishExercise: (String) -> Unit,
     onOpenPlates: (String, String) -> Unit,
+    onCardioDistance: (String, String) -> Unit,
+    onCardioRounds: (String, String) -> Unit,
+    onCardioReps: (String, String) -> Unit,
+    onCardioNote: (String, String) -> Unit,
+    onCardioDurationChange: (String, Long) -> Unit,
+    onCardioToggleTimer: (String) -> Unit,
+    onCardioToggleCompleted: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pendingRemove by remember { mutableStateOf<DraftExerciseUi?>(null) }
+    var cardioDurationTarget by remember { mutableStateOf<String?>(null) }
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
             TrainingTopBar(
@@ -428,7 +451,8 @@ private fun TrainingSessionPage(
                     }
                 }
                 items(state.exercises, key = { it.id }) { exercise ->
-                    ExerciseBlock(
+                    if (state.templates[exercise.id] == RecordTemplate.STRENGTH) {
+                        ExerciseBlock(
                         item = exercise,
                         media = exerciseMedia[exercise.exercise.id],
                         bodyWeightKg = state.bodyWeightKg,
@@ -443,7 +467,22 @@ private fun TrainingSessionPage(
                         onToggleExpanded = { onToggleExerciseCollapsed(exercise.id) },
                         onFinishExercise = { onFinishExercise(exercise.id) },
                         collapsed = exercise.id in state.collapsedExerciseIds,
-                    )
+                        )
+                    } else {
+                        CardioBlock(
+                            item = exercise,
+                            template = state.templates[exercise.id] ?: RecordTemplate.CARDIO_UNKNOWN,
+                            media = exerciseMedia[exercise.exercise.id],
+                            onRemove = { pendingRemove = exercise },
+                            onEditDuration = { cardioDurationTarget = exercise.id },
+                            onDistanceChange = { onCardioDistance(exercise.id, it) },
+                            onRoundsChange = { onCardioRounds(exercise.id, it) },
+                            onRepsChange = { onCardioReps(exercise.id, it) },
+                            onNoteChange = { onCardioNote(exercise.id, it) },
+                            onToggleTimer = { onCardioToggleTimer(exercise.id) },
+                            onToggleCompleted = { onCardioToggleCompleted(exercise.id) },
+                        )
+                    }
                 }
                 if (state.exercises.isNotEmpty()) {
                     item {
@@ -503,6 +542,21 @@ private fun TrainingSessionPage(
                 TextButton(onClick = { pendingRemove = null }) {
                     Text(stringResource(R.string.cancel))
                 }
+            },
+        )
+    }
+    // 有氧时长用同一套时长滚轮，避免自己解析 hh:mm:ss
+    val cardioTarget = cardioDurationTarget
+    if (cardioTarget != null) {
+        val item = state.exercises.firstOrNull { it.id == cardioTarget }
+        DurationWheelDialog(
+            title = stringResource(R.string.cardio_duration_title),
+            initialMillis = item?.cardio?.durationMillis ?: item?.durationMillis ?: 0L,
+            showHours = true,
+            onDismiss = { cardioDurationTarget = null },
+            onConfirm = { millis ->
+                onCardioDurationChange(cardioTarget, millis)
+                cardioDurationTarget = null
             },
         )
     }
@@ -846,6 +900,304 @@ private fun CollapsedExerciseCard(
                 modifier = Modifier
                     .padding(start = 2.dp)
                     .size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CardioBlock(
+    item: DraftExerciseUi,
+    template: RecordTemplate,
+    media: ExerciseMediaView?,
+    onRemove: () -> Unit,
+    onEditDuration: () -> Unit,
+    onDistanceChange: (String) -> Unit,
+    onRoundsChange: (String) -> Unit,
+    onRepsChange: (String) -> Unit,
+    onNoteChange: (String) -> Unit,
+    onToggleTimer: () -> Unit,
+    onToggleCompleted: () -> Unit,
+) {
+    val cardio = item.cardio ?: DraftCardioUi(durationMillis = item.durationMillis)
+    val continuous = template == RecordTemplate.CARDIO_CONTINUOUS
+    // 计时中才需要每 500ms 刷新一次显示；停表后这个循环直接结束，不再空转
+    var nowElapsed by remember(item.id) { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(cardio.timerRunning) {
+        while (cardio.timerRunning) {
+            nowElapsed = SystemClock.elapsedRealtime()
+            delay(500)
+        }
+    }
+    val displayedMillis = CardioInputLogic.displayedMillis(cardio, nowElapsed)
+    val hasDuration = displayedMillis > 0L
+    val dark = isSystemInDarkTheme()
+    val rowBackground = if (cardio.completed) {
+        if (dark) Color(0xFF1B3A2A) else Color(0xFFE6F4EA)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val rowBorder = if (cardio.completed) {
+        Color(0xFF81C784)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    GymLogCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(GymLogSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(GymLogSpacing.xs),
+        ) {
+            // 头部和力量卡片同一套：缩略图 + 类型 + 名称 + 摘要 + 删除
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ExerciseThumbnail(
+                    exercise = item.exercise,
+                    media = media,
+                    modifier = Modifier.size(52.dp),
+                )
+                Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text(
+                        text = stringResource(
+                            when (template) {
+                                RecordTemplate.CARDIO_CONTINUOUS -> R.string.tracking_type_cardio_continuous
+                                RecordTemplate.CARDIO_INTERVAL -> R.string.tracking_type_cardio_interval
+                                else -> R.string.tracking_type_cardio_unknown
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = item.exercise.originalOrName(),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (cardio.timerRunning) {
+                            // 走着的秒需要一个明确的「在计时」信号，不然只有一个数字在跳
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 5.dp)
+                                    .size(6.dp)
+                                    .background(Color(0xFF4CAF50), CircleShape),
+                            )
+                        }
+                        Text(
+                            text = if (hasDuration) {
+                                stringResource(
+                                    R.string.cardio_summary_duration,
+                                    TrainingTimerLogic.formatDurationChinese(displayedMillis),
+                                )
+                            } else {
+                                stringResource(R.string.cardio_duration_missing)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.delete_exercise),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            // 表头与力量表格同构：组 + 时间 + 距离 / 组数 + 次数
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                HeaderCell(stringResource(R.string.training_set_header_group), Modifier.width(34.dp))
+                // 暂停 / 继续按钮那一列，表头不写字，只占位对齐
+                HeaderCell("", Modifier.width(32.dp))
+                HeaderCell(stringResource(R.string.cardio_header_time), Modifier.weight(1f))
+                HeaderCell(
+                    stringResource(
+                        if (continuous) R.string.cardio_header_distance else R.string.cardio_header_rounds,
+                    ),
+                    Modifier.weight(1f),
+                )
+                if (!continuous) {
+                    HeaderCell(stringResource(R.string.cardio_header_reps), Modifier.weight(1f))
+                }
+                HeaderCell(stringResource(R.string.training_set_header_complete), Modifier.width(34.dp))
+            }
+            // 数据行：只有一条记录，序号固定 1，和力量组行同一个边框样式
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(rowBackground)
+                    .border(
+                        width = 1.dp,
+                        color = rowBorder,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "1",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(34.dp),
+                )
+                // 时间框左边：暂停 / 继续
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (cardio.timerRunning) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            },
+                        )
+                        .clickable(onClick = onToggleTimer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (cardio.timerRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = stringResource(
+                            if (cardio.timerRunning) R.string.cardio_timer_pause else R.string.cardio_timer_resume,
+                        ),
+                        tint = if (cardio.timerRunning) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                CardioDurationCell(
+                    text = CardioInputLogic.formatDurationCell(displayedMillis),
+                    filled = hasDuration,
+                    onClick = onEditDuration,
+                    modifier = Modifier.weight(1f),
+                )
+                if (continuous) {
+                    VerticalNumberControl(
+                        value = cardio.distanceText,
+                        enabled = true,
+                        placeholder = stringResource(R.string.cardio_unit_km),
+                        keyboardType = KeyboardType.Decimal,
+                        increase = {
+                            onDistanceChange(
+                                CardioInputLogic.stepDistanceText(cardio.distanceText, DISTANCE_STEP_METERS),
+                            )
+                        },
+                        decrease = {
+                            onDistanceChange(
+                                CardioInputLogic.stepDistanceText(cardio.distanceText, -DISTANCE_STEP_METERS),
+                            )
+                        },
+                        onValueChange = { onDistanceChange(CardioInputLogic.sanitizeDistanceInput(it)) },
+                        normalize = { CardioInputLogic.sanitizeDistanceInput(it).trim() },
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    VerticalNumberControl(
+                        value = cardio.roundsText,
+                        enabled = true,
+                        placeholder = stringResource(R.string.cardio_header_rounds),
+                        keyboardType = KeyboardType.Number,
+                        increase = { onRoundsChange(CardioInputLogic.stepCount(cardio.roundsText, 1)) },
+                        decrease = { onRoundsChange(CardioInputLogic.stepCount(cardio.roundsText, -1)) },
+                        onValueChange = onRoundsChange,
+                        normalize = { it.trim() },
+                        modifier = Modifier.weight(1f),
+                    )
+                    VerticalNumberControl(
+                        value = cardio.repsPerRoundText,
+                        enabled = true,
+                        placeholder = stringResource(R.string.cardio_header_reps),
+                        keyboardType = KeyboardType.Number,
+                        increase = { onRepsChange(CardioInputLogic.stepCount(cardio.repsPerRoundText, 1)) },
+                        decrease = { onRepsChange(CardioInputLogic.stepCount(cardio.repsPerRoundText, -1)) },
+                        onValueChange = onRepsChange,
+                        normalize = { it.trim() },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // 最右边的「完成」：和力量组的完成勾同一个含义、同一个位置
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clickable(onClick = onToggleCompleted),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = stringResource(
+                            if (cardio.completed) {
+                                R.string.training_set_incomplete
+                            } else {
+                                R.string.training_set_complete
+                            },
+                        ),
+                        tint = if (cardio.completed) {
+                            if (dark) Color(0xFFA5D6A7) else Color(0xFF2E7D32)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                        },
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = cardio.note.orEmpty(),
+                onValueChange = onNoteChange,
+                label = { Text(stringResource(R.string.cardio_note_label)) },
+                singleLine = false,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+    }
+}
+
+/** 有氧「时间」格子：只读，点一下开时长滚轮（样式对齐力量卡片里的重量格）。 */
+@Composable
+private fun CardioDurationCell(
+    text: String,
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.padding(horizontal = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = RoundedCornerShape(8.dp),
+                )
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                // 时间格从 00:00 起一直显示，不再用「未填写」替代；颜色区分是否已开始计时
+                text = text,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                color = if (filled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
             )
         }
     }
@@ -1348,6 +1700,10 @@ private fun TrainingSavePage(
         .filter { exercise -> exercise.sets.any { it.completed } }
         .map { ExerciseClassification.partLabel(ExerciseClassification.exerciseGroupingKey(it.exercise)) }
         .distinct()
+    val cardioItems = state.exercises.filter { it.trackingType != TrackingType.STRENGTH }
+    val cardioTotalMillis = cardioItems.sumOf { item ->
+        item.cardio?.durationMillis ?: item.durationMillis ?: 0L
+    }
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
             Row(
@@ -1418,6 +1774,17 @@ private fun TrainingSavePage(
                                     label = stringResource(R.string.training_parts),
                                     value = parts.joinToString("、").ifEmpty { "—" },
                                     modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (cardioItems.isNotEmpty()) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.cardio_save_summary,
+                                        cardioItems.size,
+                                        TrainingTimerLogic.formatDurationChinese(cardioTotalMillis),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }

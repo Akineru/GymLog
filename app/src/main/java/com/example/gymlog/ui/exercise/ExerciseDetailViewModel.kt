@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.gymlog.data.BodyRecordRepository
+import com.example.gymlog.data.CardioRecordEntity
 import com.example.gymlog.data.ExerciseEntity
 import com.example.gymlog.data.ExerciseGuideBuilder
 import com.example.gymlog.data.ExerciseHistoryEntry
@@ -13,9 +14,13 @@ import com.example.gymlog.data.ExerciseMediaView
 import com.example.gymlog.data.ExerciseRepository
 import com.example.gymlog.data.MuscleLink
 import com.example.gymlog.data.MuscleMapLogic
+import com.example.gymlog.data.TrackingType
+import com.example.gymlog.data.WorkoutRepository
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,6 +45,8 @@ class ExerciseDetailViewModel(
     private val repository: ExerciseRepository,
     private val mediaRepository: ExerciseMediaRepository,
     private val bodyRecordRepository: BodyRecordRepository,
+    /** 有氧历史来源；旧调用方/单测不传时退化为空，不影响力量历史。 */
+    private val workoutRepository: WorkoutRepository? = null,
 ) : ViewModel() {
 
     val uiState: StateFlow<ExerciseDetailUiState> = combine(
@@ -72,6 +79,18 @@ class ExerciseDetailViewModel(
      * 单独一条流，不进 [uiState]：uiState 的 combine 已经有 5 个来源，
      * 再加一个反而更难读，而步骤只被要点页用到。
      */
+    /**
+     * 「历史记录」页的有氧部分。力量历史仍来自 `workout_sets`，有氧只来自 `cardio_records`，
+     * 两条流分开取，互不影响（有氧动作不会因为 `workout_sets` 为空而显示「还没有记录」）。
+     */
+    val cardioHistory: StateFlow<List<CardioRecordEntity>> =
+        (workoutRepository?.observeCardioForExercise(exerciseId) ?: emptyFlow())
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList(),
+            )
+
     val instructionSteps: StateFlow<List<String>> = repository.observeInstructionSteps(exerciseId)
         .map { ExerciseGuideBuilder.parseSteps(it) }
         .stateIn(
@@ -95,6 +114,10 @@ class ExerciseDetailViewModel(
         }
     }
 
+    fun setTrackingType(trackingType: TrackingType) {
+        viewModelScope.launch { repository.setTrackingType(exerciseId, trackingType) }
+    }
+
     fun setFavorite(favorite: Boolean) {
         viewModelScope.launch { repository.setFavorite(exerciseId, favorite) }
     }
@@ -116,6 +139,7 @@ class ExerciseDetailViewModel(
             repository: ExerciseRepository,
             mediaRepository: ExerciseMediaRepository,
             bodyRecordRepository: BodyRecordRepository,
+            workoutRepository: WorkoutRepository? = null,
         ): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -125,6 +149,7 @@ class ExerciseDetailViewModel(
                         repository = repository,
                         mediaRepository = mediaRepository,
                         bodyRecordRepository = bodyRecordRepository,
+                        workoutRepository = workoutRepository,
                     ) as T
                 }
             }

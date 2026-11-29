@@ -74,7 +74,8 @@ fun CalendarMonthOverview(
     val monthSessions = remember(month, sessions) {
         sessions.filter { detail ->
             val date = LocalDate.ofEpochDay(detail.session.dateEpochDay)
-            YearMonth.from(date) == month && detail.exercises.any { it.sets.isNotEmpty() }
+            YearMonth.from(date) == month &&
+                (detail.exercises.any { it.sets.isNotEmpty() } || detail.cardioRecords.isNotEmpty())
         }
     }
     val trainingCount = remember(monthSessions) {

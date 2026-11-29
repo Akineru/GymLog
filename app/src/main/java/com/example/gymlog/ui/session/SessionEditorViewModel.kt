@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.gymlog.data.BodyMeasurementEntity
 import com.example.gymlog.data.BodyRecordRepository
+import com.example.gymlog.data.CardioRecordEntity
+import com.example.gymlog.data.DraftCardioSnapshot
 import com.example.gymlog.data.DraftExerciseSnapshot
 import com.example.gymlog.data.DraftSetSnapshot
 import com.example.gymlog.data.ExerciseClassification
@@ -15,9 +17,12 @@ import com.example.gymlog.data.ExerciseEntity
 import com.example.gymlog.data.PhotoWallRepository
 import com.example.gymlog.data.SessionDraftSnapshot
 import com.example.gymlog.data.SessionDraftStore
+import com.example.gymlog.data.SessionCardioDraft
 import com.example.gymlog.data.SessionExerciseDraft
 import com.example.gymlog.data.TimerAlarmScheduler
 import com.example.gymlog.data.SessionSetDraft
+import com.example.gymlog.data.TrackingType
+import com.example.gymlog.data.RecordTemplate
 import com.example.gymlog.data.TimerRecordRepository
 import com.example.gymlog.data.PlateBar
 import com.example.gymlog.data.PlateLogic
@@ -27,6 +32,7 @@ import com.example.gymlog.data.WorkoutClockLogic
 import com.example.gymlog.data.WorkoutRepository
 import com.example.gymlog.data.WorkoutSessionEntity
 import com.example.gymlog.data.WorkoutSetEntity
+import com.example.gymlog.data.originalOrName
 import com.example.gymlog.data.sortedGroupingBodyPart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -60,13 +66,43 @@ data class DraftSetUi(
     val platePerSideKg: List<Double> = emptyList(),
 )
 
+/**
+ * 有氧实例在草稿里的录入值。
+ *
+ * `*Text` 是输入框里的原文（用户可能填了 0 或暂时空着），后面三个数值是它的解析结果：
+ * 空白与非法输入都解析成 null，0 / 负数原样保留，由 [CardioInputLogic.validate] 拦下，
+ * 不会被偷偷当成「没记录」。
+ */
+data class DraftCardioUi(
+    val durationMillis: Long? = null,
+    val distanceMeters: Long? = null,
+    val rounds: Int? = null,
+    val repsPerRound: Int? = null,
+    val note: String? = null,
+    /** 距离输入框原文（km）；显示距离的模板才有意义。 */
+    val distanceText: String = "",
+    val roundsText: String = "",
+    val repsPerRoundText: String = "",
+    /** 计时状态：添加动作即开始，可暂停 / 继续；[durationMillis] 只记已结算的部分。 */
+    val timerRunning: Boolean = false,
+    val timerStartedAtElapsed: Long = 0L,
+    /** 右侧「完成」勾：和力量组的完成勾同一个含义。 */
+    val completed: Boolean = false,
+)
+
 data class DraftExerciseUi(
     val id: String,
     val exercise: ExerciseEntity,
+    /** 添加动作时冻结的类型；改动作库类型不会覆盖它。 */
+    val trackingType: TrackingType = TrackingType.STRENGTH,
     val sets: List<DraftSetUi>,
     val startedAtMillis: Long? = null,
     val completedAtMillis: Long? = null,
     val durationMillis: Long? = null,
+    /** 添加/上次保存时的肌群分类快照；旧记录为 null，继续保持 null。 */
+    val bodyCategoryIdSnapshot: String? = null,
+    /** 有氧实例才有；力量实例为 null。 */
+    val cardio: DraftCardioUi? = null,
 )
 
 data class SessionEditorUiState(
@@ -87,6 +123,8 @@ data class SessionEditorUiState(
     val photoBitmap: Bitmap? = null,
     val loadingPhoto: Boolean = false,
     val collapsedExerciseIds: Set<String> = emptySet(),
+    /** 动作实例按训练类型分发的记录模板；力量模板保持原样。 */
+    val templates: Map<String, RecordTemplate> = emptyMap(),
 )
 
 enum class WorkoutClockMode {
@@ -164,6 +202,7 @@ class SessionEditorViewModel(
             },
             totalTimerRunning = !editor.finishing && totalStartRealtime != null,
             collapsedExerciseIds = collapsed,
+            templates = editor.exercises.associate { it.id to RecordTemplate.forTrackingType(it.trackingType) },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -186,19 +225,46 @@ class SessionEditorViewModel(
                     }
                 } else {
                     totalAccumulatedMillis = detail.session.durationMillis
+                    val strengthIds = detail.exercises.mapNotNull { it.exerciseDraftId }.toSet()
+                    val strengthItems = detail.exercises.map { item ->
+                        val cardio = item.exerciseDraftId
+                            ?.let { draftId -> detail.cardioRecords.firstOrNull { it.exerciseDraftId == draftId } }
+                        DraftExerciseUi(
+                            // 新记录沿用持久化的实例 UUID；旧记录没有 UUID，
+                            // 这次编辑会被当成一次新的写入，分配新的实例身份。
+                            id = item.exerciseDraftId ?: UUID.randomUUID().toString(),
+                            exercise = item.exercise,
+                            // 有 workout_sets 的动作就是力量记录。不能用动作库当前类型：
+                            // 动作后来被改成有氧，也不能把历史力量数据重新解释成有氧。
+                            trackingType = TrackingType.STRENGTH,
+                            sets = item.sets.map { set -> set.toDraft() },
+                            durationMillis = item.durationMillis,
+                            bodyCategoryIdSnapshot = item.bodyCategoryIdSnapshot,
+                            cardio = cardio?.let { row -> row.toDraftCardio() },
+                        ) to item.sortOrder
+                    }
+                    val cardioItems = detail.cardioRecords
+                        .filterNot { it.exerciseDraftId in strengthIds }
+                        .mapNotNull { row ->
+                            val exercise = repository.findExercise(row.exerciseId) ?: return@mapNotNull null
+                            DraftExerciseUi(
+                                id = row.exerciseDraftId,
+                                exercise = exercise,
+                                trackingType = TrackingType.fromStorage(row.trackingTypeSnapshot),
+                                sets = emptyList(),
+                                durationMillis = row.durationMillis,
+                                cardio = row.toDraftCardio(),
+                            ) to row.sortOrder
+                        }
+                    val ordered = (strengthItems + cardioItems)
+                        .sortedWith(compareBy({ it.second }, { it.first.exercise.name }))
+                        .map { it.first }
                     _state.update {
                         it.copy(
                             sessionId = detail.session.id,
                             dateEpochDay = detail.session.dateEpochDay,
                             note = detail.session.note.orEmpty(),
-                            exercises = detail.exercises.map { item ->
-                                DraftExerciseUi(
-                                    id = item.exercise.id + "_" + UUID.randomUUID(),
-                                    exercise = item.exercise,
-                                    sets = item.sets.map { set -> set.toDraft() },
-                                    durationMillis = item.durationMillis,
-                                )
-                            },
+                            exercises = ordered,
                             loading = false,
                             finishedDurationMillis = detail.session.durationMillis,
                         )
@@ -242,29 +308,12 @@ class SessionEditorViewModel(
             snapshotLoaded = true
             return
         }
-        val exercises = snapshot.exercises.mapNotNull { item ->
-            val exercise = repository.findExercise(item.exerciseId) ?: return@mapNotNull null
-            DraftExerciseUi(
-                id = item.id,
-                exercise = exercise,
-                sets = item.sets.map { set ->
-                    DraftSetUi(
-                        id = set.id,
-                        mode = set.mode,
-                        normalKgText = set.normalKgText,
-                        extraKgText = set.extraKgText,
-                        repsText = set.repsText,
-                        completed = set.completed,
-                        plateBar = PlateBar.fromId(set.plateBarId),
-                        plateBarCustomKg = set.plateBarCustomKg,
-                        platePerSideKg = set.platePerSideKg,
-                    )
-                },
-                startedAtMillis = item.startedAtMillis,
-                completedAtMillis = item.completedAtMillis,
-                durationMillis = item.durationMillis,
-            )
-        }
+        val exercises = snapshot.exercises
+            .sortedWith(compareBy({ it.sortOrder }))
+            .mapNotNull { item ->
+                val exercise = repository.findExercise(item.exerciseId) ?: return@mapNotNull null
+                item.toDraftUi(exercise)
+            }
         val nowEpoch = System.currentTimeMillis()
         val extraElapsed = if (snapshot.timerRunning && snapshot.savedAtEpochMillis > 0L) {
             (nowEpoch - snapshot.savedAtEpochMillis).coerceAtLeast(0L)
@@ -316,28 +365,8 @@ class SessionEditorViewModel(
             finishing = current.finishing,
             finishedDurationMillis = current.finishedDurationMillis,
             photoId = current.photoId,
-            exercises = current.exercises.map { item ->
-                DraftExerciseSnapshot(
-                    id = item.id,
-                    exerciseId = item.exercise.id,
-                    startedAtMillis = item.startedAtMillis,
-                    completedAtMillis = item.completedAtMillis,
-                    durationMillis = item.durationMillis,
-                    sets = item.sets.map { set ->
-                        DraftSetSnapshot(
-                            id = set.id,
-                            mode = set.mode,
-                            normalKgText = set.normalKgText,
-                            extraKgText = set.extraKgText,
-                            repsText = set.repsText,
-                            completed = set.completed,
-                            plateBarId = set.plateBar.name,
-                            plateBarCustomKg = set.plateBarCustomKg,
-                            platePerSideKg = set.platePerSideKg,
-                        )
-                    },
-                )
-            },
+            // 显示顺序即保存顺序；同一动作重复添加靠 id 区分，顺序不会合并
+            exercises = current.exercises.mapIndexed { index, item -> item.toSnapshot(index) },
         )
         withContext(Dispatchers.IO) { runCatching { store.save(snapshot) } }
     }
@@ -422,7 +451,12 @@ class SessionEditorViewModel(
     fun addExercise(exercise: ExerciseEntity) {
         markDraftDirty()
         viewModelScope.launch {
-            val fromHistory = repository.latestSetForExercise(exercise.id)?.toDraft()
+            val type = TrackingType.fromStorage(exercise.trackingType)
+            val fromHistory = if (type == TrackingType.STRENGTH) {
+                repository.latestSetForExercise(exercise.id)?.toDraft()
+            } else {
+                null
+            }
             _state.update { current ->
                 val fromDraft = current.exercises
                     .lastOrNull { it.exercise.id == exercise.id }
@@ -434,8 +468,20 @@ class SessionEditorViewModel(
                     exercises = (current.exercises + DraftExerciseUi(
                         id = UUID.randomUUID().toString(),
                         exercise = exercise,
-                        sets = listOf(newSet(mode, previous)),
+                        trackingType = type,
+                        // 有氧不产生组行：空列表，保存时也不会被当成「没有完成组的力量动作」
+                        sets = if (type == TrackingType.STRENGTH) listOf(newSet(mode, previous)) else emptyList(),
                         startedAtMillis = elapsedRealtime(),
+                        bodyCategoryIdSnapshot = exercise.bodyCategoryId,
+                        // 有氧添加即开始计时：用户从这一刻起就在练了，不用再点一下开始
+                        cardio = if (type == TrackingType.STRENGTH) {
+                            null
+                        } else {
+                            DraftCardioUi(
+                                timerRunning = true,
+                                timerStartedAtElapsed = elapsedRealtime(),
+                            )
+                        },
                     )).sortedGroupingBodyPart {
                         ExerciseClassification.exerciseGroupingKey(it.exercise)
                     },
@@ -450,6 +496,94 @@ class SessionEditorViewModel(
         _state.update { current ->
             current.copy(exercises = current.exercises.filterNot { it.id == draftId })
         }
+    }
+
+    /** 有氧录入值统一入口：时长、距离原文、组数原文、每组次数原文、备注都走这里。 */
+    fun updateCardio(draftId: String, transform: (DraftCardioUi) -> DraftCardioUi) {
+        markDraftDirty()
+        _state.update { current ->
+            current.copy(
+                exercises = current.exercises.map { item ->
+                    if (item.id != draftId) {
+                        item
+                    } else {
+                        val updated = transform(item.cardio ?: DraftCardioUi())
+                        // 实例时长与有氧时长保持同一个值：草稿、保存回落、头部展示都读它
+                        item.copy(
+                            cardio = updated,
+                            durationMillis = updated.durationMillis ?: item.durationMillis,
+                        )
+                    }
+                },
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun setCardioDuration(draftId: String, durationMillis: Long) {
+        val clamped = durationMillis.coerceIn(0L, MAX_CARDIO_DURATION_MILLIS)
+        // 手改时长视为「重新计时」：先停表，避免旧的一段继续往里加
+        updateCardio(draftId) {
+            it.copy(durationMillis = clamped, timerRunning = false, timerStartedAtElapsed = 0L)
+        }
+    }
+
+    /** 时间格左边的暂停 / 继续。 */
+    fun toggleCardioTimer(draftId: String) {
+        val now = elapsedRealtime()
+        updateCardio(draftId) { cardio ->
+            if (cardio.timerRunning) {
+                CardioInputLogic.settle(cardio, now)
+            } else {
+                CardioInputLogic.resume(cardio, now)
+            }
+        }
+    }
+
+    /** 右侧「完成」勾：勾上先把表停下，取消勾不回退时长。 */
+    fun toggleCardioCompleted(draftId: String) {
+        val now = elapsedRealtime()
+        updateCardio(draftId) { cardio ->
+            if (cardio.completed) {
+                cardio.copy(completed = false)
+            } else {
+                CardioInputLogic.settle(cardio, now).copy(completed = true)
+            }
+        }
+    }
+
+    fun onCardioDistanceChange(draftId: String, text: String) {
+        // 只收数字与小数点：字母等非法字符在这一层就进不来
+        val sanitized = CardioInputLogic.sanitizeDistanceInput(text)
+        updateCardio(draftId) {
+            it.copy(
+                distanceText = sanitized,
+                // 超过 3 位小数（3.5214）解析为 null，绝不四舍五入成 3521
+                distanceMeters = CardioInputLogic.parseDistanceMeters(sanitized),
+            )
+        }
+    }
+
+    fun onCardioRoundsChange(draftId: String, text: String) {
+        updateCardio(draftId) {
+            it.copy(
+                roundsText = text,
+                rounds = CardioInputLogic.parseCount(text),
+            )
+        }
+    }
+
+    fun onCardioRepsChange(draftId: String, text: String) {
+        updateCardio(draftId) {
+            it.copy(
+                repsPerRoundText = text,
+                repsPerRound = CardioInputLogic.parseCount(text),
+            )
+        }
+    }
+
+    fun onCardioNoteChange(draftId: String, text: String) {
+        updateCardio(draftId) { it.copy(note = text) }
     }
 
     fun addSet(exerciseDraftId: String) {
@@ -621,9 +755,28 @@ class SessionEditorViewModel(
     }
 
     fun saveFinal() {
+        // 存盘前把还在跑的秒停掉：写进库的时长必须是「停表那一刻」的值，
+        // 同时让界面上看到的数字与库里一致（保存失败时也停在同一个值）
+        val now = elapsedRealtime()
+        _state.update { state ->
+            state.copy(
+                exercises = state.exercises.map { item ->
+                    val cardio = item.cardio
+                    if (cardio == null || !cardio.timerRunning) {
+                        item
+                    } else {
+                        item.copy(
+                            cardio = CardioInputLogic.settle(cardio, now),
+                            durationMillis = CardioInputLogic.displayedMillis(cardio, now),
+                        )
+                    }
+                },
+            )
+        }
         val current = _state.value
         if (current.saving) return
-        val drafts = current.exercises.mapNotNull { item ->
+        val drafts = current.exercises.mapIndexedNotNull { index, item ->
+            if (item.trackingType != TrackingType.STRENGTH) return@mapIndexedNotNull null
             val sets = item.sets.filter { it.completed }
             if (sets.isEmpty()) {
                 null
@@ -644,10 +797,40 @@ class SessionEditorViewModel(
                         )
                     },
                     durationMillis = item.durationMillis,
+                    exerciseDraftId = item.id,
+                    sortOrder = index,
+                    bodyCategoryIdSnapshot = item.bodyCategoryIdSnapshot,
                 )
             }
         }
-        if (drafts.isEmpty()) {
+        // 有氧：先按模板逐条校验（时长必填 > 0，距离 / 组数 / 次数留空或 > 0），
+        // 有一条不合法就整次不保存，绝不静默丢掉或把 0 当成没填。
+        val cardioDrafts = ArrayList<SessionCardioDraft>()
+        for ((index, item) in current.exercises.withIndex()) {
+            if (item.trackingType == TrackingType.STRENGTH) continue
+            val cardio = item.cardio ?: DraftCardioUi(durationMillis = item.durationMillis)
+            val error = CardioInputLogic.validate(cardio, item.trackingType)
+            if (error != null) {
+                _state.update {
+                    it.copy(errorMessage = "${item.exercise.originalOrName()}：$error")
+                }
+                return
+            }
+            val continuous = item.trackingType == TrackingType.CARDIO_CONTINUOUS
+            cardioDrafts += SessionCardioDraft(
+                exercise = item.exercise,
+                trackingType = item.trackingType,
+                durationMillis = requireNotNull(cardio.durationMillis),
+                // 字段可见性与模板一致：持续型只收距离，间歇型 / 未确认型只收组数与每组次数
+                distanceMeters = if (continuous) cardio.distanceMeters else null,
+                rounds = if (continuous) null else cardio.rounds,
+                repsPerRound = if (continuous) null else cardio.repsPerRound,
+                note = cardio.note,
+                exerciseDraftId = item.id,
+                sortOrder = index,
+            )
+        }
+        if (drafts.isEmpty() && cardioDrafts.isEmpty()) {
             _state.update { it.copy(errorMessage = "请至少勾选完成一组训练") }
             return
         }
@@ -658,6 +841,7 @@ class SessionEditorViewModel(
                 dateEpochDay = current.dateEpochDay,
                 note = current.note,
                 exercises = drafts,
+                cardioRecords = cardioDrafts,
                 durationMillis = current.finishedDurationMillis.takeIf { it > 0 }
                     ?: totalElapsed(),
             )
@@ -926,6 +1110,19 @@ class SessionEditorViewModel(
         )
     }
 
+    private fun CardioRecordEntity.toDraftCardio(): DraftCardioUi {
+        return DraftCardioUi(
+            durationMillis = durationMillis,
+            distanceMeters = distanceMeters,
+            rounds = rounds,
+            repsPerRound = repsPerRound,
+            note = note,
+            distanceText = CardioInputLogic.formatDistanceText(distanceMeters),
+            roundsText = rounds?.toString().orEmpty(),
+            repsPerRoundText = repsPerRound?.toString().orEmpty(),
+        )
+    }
+
     private fun messageFor(code: String?): String {
         return when (code) {
             "NO_EXERCISES" -> "请至少添加一个训练动作"
@@ -934,11 +1131,19 @@ class SessionEditorViewModel(
             "EXTRA_WEIGHT_REQUIRED" -> "请填写负重，可为负数"
             "REPS_REQUIRED" -> "请填写次数"
             "BODYWEIGHT_HAS_KG" -> "自重组不能保存重量数字"
+            "NO_TRAINING_CONTENT" -> "请至少完成一组训练或记录一次有氧"
+            "BAD_CARDIO_DISTANCE" -> CardioInputLogic.DISTANCE_ERROR
+            "BAD_CARDIO_ROUNDS" -> CardioInputLogic.ROUNDS_ERROR
+            "BAD_CARDIO_REPS" -> CardioInputLogic.REPS_ERROR
+            "BAD_CARDIO_DURATION" -> CardioInputLogic.DURATION_ERROR
             else -> "保存失败，请检查各组数据"
         }
     }
 
     companion object {
+        /** 有氧时长上限：与时长滚轮一致（23:59:59）。 */
+        private const val MAX_CARDIO_DURATION_MILLIS = 23L * 60 * 60 * 1000 + 59 * 60 * 1000 + 59_000L
+
         fun factory(
             repository: WorkoutRepository,
             bodyRecordRepository: BodyRecordRepository,

@@ -2,10 +2,12 @@ package com.example.gymlog
 
 import com.example.gymlog.data.BodyMeasurementEntity
 import com.example.gymlog.data.BodyPart
+import com.example.gymlog.data.CardioRecordEntity
 import com.example.gymlog.data.ExerciseEntity
 import com.example.gymlog.data.SessionDetail
 import com.example.gymlog.data.SessionExercise
 import com.example.gymlog.data.TimerRecordEntity
+import com.example.gymlog.data.TrackingType
 import com.example.gymlog.data.WeightMode
 import com.example.gymlog.data.WorkoutSessionEntity
 import com.example.gymlog.data.WorkoutSetEntity
@@ -259,6 +261,38 @@ class HomePeriodTest {
         )
         assertEquals(700.0, summary.volumeKg, 0.0)
         assertEquals(700.0, HomePeriod.dayGroups(sessions, measurements, date).single().volumeKg, 0.0)
+    }
+
+    @Test
+    fun pureCardioDayCountsAsTrainingDayWithoutSetsOrVolume() {
+        val start = LocalDate.of(2026, 11, 23)
+        val end = LocalDate.of(2026, 11, 29)
+        val cardio = session("cardio", day(2026, 11, 24)).copy(
+            cardioRecords = listOf(
+                CardioRecordEntity(
+                    id = "cardio-1",
+                    sessionId = "cardio",
+                    exerciseId = "ex-run",
+                    exerciseNameSnapshot = "跑步",
+                    trackingTypeSnapshot = TrackingType.CARDIO_CONTINUOUS.storage,
+                    exerciseDraftId = "draft-run",
+                    dateEpochDay = day(2026, 11, 24),
+                    durationMillis = 1_800_000L,
+                ),
+            ),
+        )
+        val sessions = listOf(cardio, session("strength", day(2026, 11, 25), sets = listOf(set("s1", 60.0, 5))))
+
+        val summary = HomePeriod.summarize(sessions, emptyList(), emptyList(), start, end)
+        assertEquals("纯有氧也算训练日", 2, summary.trainingDays)
+        assertEquals("有氧不产生力量组", 1, summary.setCount)
+        assertEquals("有氧不加进整场时长", 0L, summary.durationMillis)
+        assertEquals(300.0, summary.volumeKg, 0.0)
+
+        assertEquals(
+            setOf(day(2026, 11, 24), day(2026, 11, 25)),
+            HomePeriod.trainedEpochDays(sessions, start, end),
+        )
     }
 
     private fun day(year: Int, month: Int, day: Int) = LocalDate.of(year, month, day).toEpochDay()

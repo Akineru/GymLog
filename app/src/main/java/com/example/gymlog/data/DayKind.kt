@@ -13,10 +13,11 @@ enum class DayKind {
 }
 
 object DayKindLogic {
+    /** 有力量组或有有氧记录的 Session 都算「练过」：纯有氧日同样是训练日。 */
     fun trainedEpochDays(sessions: List<SessionDetail>): Set<Long> {
         val days = HashSet<Long>()
         for (detail in sessions) {
-            if (detail.exercises.any { it.sets.isNotEmpty() }) {
+            if (detail.exercises.any { it.sets.isNotEmpty() } || detail.cardioRecords.isNotEmpty()) {
                 days += detail.session.dateEpochDay
             }
         }

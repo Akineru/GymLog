@@ -38,6 +38,8 @@ import com.example.gymlog.data.MIGRATION_22_23
 import com.example.gymlog.data.MIGRATION_23_24
 import com.example.gymlog.data.MIGRATION_24_25
 import com.example.gymlog.data.MIGRATION_25_26
+import com.example.gymlog.data.MIGRATION_26_27
+import com.example.gymlog.data.MIGRATION_27_28
 import com.example.gymlog.data.PhotoStore
 import com.example.gymlog.data.PhotoWallRepository
 import com.example.gymlog.data.ExerciseCatalogCoordinator
@@ -90,6 +92,8 @@ class GymLogApplication : Application() {
                 MIGRATION_23_24,
                 MIGRATION_24_25,
                 MIGRATION_25_26,
+                MIGRATION_26_27,
+                MIGRATION_27_28,
             )
             .build()
     }
@@ -128,6 +132,7 @@ class GymLogApplication : Application() {
             database.exerciseDao(),
             database.bodyRecordDao(),
             database.exerciseDurationDao(),
+            database.cardioRecordDao(),
             workingPrMinRepsProvider = { trainingPreferencesStore.workingPrMinRepsValue() },
             database = database,
         )

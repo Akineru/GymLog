@@ -18,6 +18,12 @@ enum class CalendarColorCategory(val argb: Int, val labelZh: String) {
     LEGS(0xFF81C784.toInt(), "腿"),
     ARMS(0xFFBA68C8.toInt(), "手臂"),
     OTHER(0xFF90A4AE.toInt(), "其他"),
+
+    /**
+     * 纯有氧日（当天没有任何力量组）。**追加在最后**：平票时按 ordinal 决胜负，
+     * 放在末尾不会改变既有力量日的结果。
+     */
+    CARDIO(0xFF4DB6AC.toInt(), "有氧"),
 }
 
 enum class CalendarSpecialDay(val argb: Int) {
@@ -140,18 +146,43 @@ object CalendarDayColorLogic {
         return volumes
     }
 
+    /**
+     * 每天的有氧累计时长（毫秒）。日历只拿它判断「这天是不是纯有氧」，
+     * 不参与力量容量比较，也不和整场训练时长相加。
+     */
+    fun cardioMillisByDay(sessions: List<SessionDetail>): Map<Long, Long> {
+        val millis = HashMap<Long, Long>()
+        for (detail in sessions) {
+            if (detail.cardioRecords.isEmpty()) continue
+            val day = detail.session.dateEpochDay
+            val total = detail.cardioRecords.sumOf { it.durationMillis }
+            if (total > 0L) millis[day] = (millis[day] ?: 0L) + total
+        }
+        return millis
+    }
+
     fun paintsFor(
         sessions: List<SessionDetail>,
         measurements: List<BodyMeasurementEntity>,
         stored: Map<Long, DayKind>,
     ): Map<Long, CalendarDayPaint> {
         val volumes = categoryVolumes(sessions, measurements)
-        val days = HashSet<Long>(volumes.size + stored.size)
+        val cardioDays = cardioMillisByDay(sessions).keys
+        val days = HashSet<Long>(volumes.size + stored.size + cardioDays.size)
         days.addAll(volumes.keys)
         days.addAll(stored.keys)
+        days.addAll(cardioDays)
         val paints = HashMap<Long, CalendarDayPaint>(days.size)
         for (day in days) {
-            val resolved = paint(stored[day], volumes[day].orEmpty())
+            val resolved = when (val paint = paint(stored[day], volumes[day].orEmpty())) {
+                // 没有力量组但有有氧 → 纯有氧日；特殊标记仍然优先
+                CalendarDayPaint.Empty -> if (day in cardioDays) {
+                    CalendarDayPaint.Training(CalendarColorCategory.CARDIO)
+                } else {
+                    paint
+                }
+                else -> paint
+            }
             if (resolved !is CalendarDayPaint.Empty) {
                 paints[day] = resolved
             }

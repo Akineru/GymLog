@@ -1,10 +1,12 @@
 package com.example.gymlog
 
+import com.example.gymlog.data.CardioRecordEntity
 import com.example.gymlog.data.DayKind
 import com.example.gymlog.data.DayKindLogic
 import com.example.gymlog.data.ExerciseEntity
 import com.example.gymlog.data.SessionDetail
 import com.example.gymlog.data.SessionExercise
+import com.example.gymlog.data.TrackingType
 import com.example.gymlog.data.WorkoutSessionEntity
 import com.example.gymlog.data.WorkoutSetEntity
 import org.junit.Assert.assertEquals
@@ -57,6 +59,34 @@ class DayKindLogicTest {
         assertEquals(DayKind.TRAINING, resolved[11L])
         assertEquals(DayKind.LAZY, resolved[12L])
         assertNull(resolved[10L])
+    }
+
+    @Test
+    fun pureCardioSessionCountsAsTrainingDay() {
+        val cardioDay = SessionDetail(
+            session = WorkoutSessionEntity(id = "s-cardio", dateEpochDay = 20L, note = null, createdAt = 1L),
+            exercises = emptyList(),
+            cardioRecords = listOf(
+                CardioRecordEntity(
+                    id = "cardio-1",
+                    sessionId = "s-cardio",
+                    exerciseId = "ex-run",
+                    exerciseNameSnapshot = "跑步",
+                    trackingTypeSnapshot = TrackingType.CARDIO_CONTINUOUS.storage,
+                    exerciseDraftId = "draft-run",
+                    dateEpochDay = 20L,
+                    durationMillis = 1_200_000L,
+                ),
+            ),
+        )
+        val sessions = listOf(cardioDay, session(day = 11, sets = 1))
+        assertEquals(setOf(11L, 20L), DayKindLogic.trainedEpochDays(sessions))
+
+        val resolved = DayKindLogic.resolveAll(sessions, mapOf(20L to DayKind.REST))
+        assertEquals("显式标记仍然优先", DayKind.REST, resolved[20L])
+
+        val defaultResolved = DayKindLogic.resolveAll(sessions, emptyMap())
+        assertEquals(DayKind.TRAINING, defaultResolved[20L])
     }
 
     private fun session(day: Long, sets: Int): SessionDetail {

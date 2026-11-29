@@ -81,6 +81,10 @@ interface ExerciseDao {
     @Query("UPDATE exercises SET archived = 1 WHERE id = :id")
     suspend fun archive(id: String)
 
+    /** 只改训练类型；不影响名称、分类、重量模式或历史记录。 */
+    @Query("UPDATE exercises SET trackingType = :trackingType WHERE id = :id")
+    suspend fun updateTrackingType(id: String, trackingType: String)
+
     /**
      * 只改「训练资料」类的四个字段，不碰名称、分类、肌群映射和资源路径，
      * 因此内置动作也能安全地补充别名、优先级和要点。

@@ -45,7 +45,23 @@
 - 「刷新成绩」`WorkoutRepository.rebuildAllPersonalRecords()`：先只读算全部新 PR，再在一个事务写回，只写变化的动作；不碰训练记录。App 启动也跑一次，迁移旧规则 PR。
 - 只有更高才覆盖；相同成绩保留更晚日期。趋势 PR 曲线只在成绩提高时出现新点，相同成绩换更晚日期不新增点。
 - 删除训练后用剩下的组重算受影响动作 PR；保存身体记录后重算全部 PR（自重有效重量变了）。
-- **有氧训练不得计入力量容量或 PR**（当前尚未实现有氧功能，这是未来约束）。
+- **有氧训练不得计入力量容量或 PR**：有氧记录只存 `cardio_records`，不写 `workout_sets`，`getSetsForPr` / 容量统计天然看不到它们。
+
+## 有氧统计（阶段 7）
+
+- **数据源单一**：有氧时长只来自 `cardio_records.durationMillis` 求和（`CardioStatsLogic.summarize`）。**不读** `workout_sessions.durationMillis`、**不读** `timer_records`，所以「整场训练时长」与「有氧累计时长」不会重复相加，混合训练也不会把有氧算两次。
+- **周期口径**：周从周一开始（与首页/日历一致），月按自然月；`weekRange` / `previousWeekRange` / `monthRange` 提供闭区间 epochDay。
+- **统计页六维雷达**（`RadarStatsLogic`，2026-11-29 起）：胸部/背部/肩部/手臂/腿部/核心，按动作 `bodyCategoryId` 归组；手臂含上臂+前臂+旧分类，腿部含大腿+小腿+旧分类，核心 = `body_waist`。`body_cardio` 与未分类**不属于任何维度**，历史里误存成力量组的有氧动作也不会计入。口径可选组数 / 容量 / 时长：组数按 `workout_sets` 每组 1，容量与首页同口径（自重按当天体重折算），时长只累计动作耗时、不含有氧与手动计时器。
+- **周期与归一化**：近 7/30/90 天、近一年与紧邻的前一个等长区间比较；「所有时间」不比较。有限范围每轴以当前与上一期较大值为满格；「所有时间」六维共用一个最大值。轴值全 0 时该轴退到圆心。
+
+## 有氧录入（阶段 5）
+
+- **时长必填且 > 0**：0 与负数都算「没填对」，保存前拦下（提示「请填写有氧时长（必须大于 0）」），不会写入一条 0 时长记录。
+- **距离 / 组数 / 每组次数可选**：留空 = 没记录（存 null）；一旦填了必须 > 0。0 不等于没记录，也不自动转成 null，直接拒绝并提示该字段。
+- **字段按模板显示**：持续型只有距离，间歇型与未确认型只有组数与每组次数；模板之外的残留输入在保存时被丢弃，不落库。
+- **距离单位与精度**：界面按公里输入，**最多 3 位小数**；数据库与草稿一律整数米。`3.521 公里 = 3521 米` 必须精确；`3.5214` 这类超过 3 位有效小数的输入**直接拒绝**并提示，绝不四舍五入或截断成 3521。换算只用 `BigDecimal`（`movePointRight(3)` + `longValueExact()`），全程不经过 `Double`；`3.5210` 这种尾零不算超精度，按 3521 接收。
+- **类型冻结**：记录用添加动作时冻结的类型；记录保存后动作库改类型不影响这条记录。未确认型保持 `CARDIO_UNKNOWN`，不因记录一次就自动改类型。
+- **保存原子性**：任一条有氧不合法 → 整次训练不保存，力量部分也不会写一半。
 
 ## 训练计时与独立计时器
 
@@ -60,19 +76,26 @@
 
 ## 草稿与恢复
 
-`SessionDraftStore`（`data/SessionDraftStore.kt`）写 `filesDir/session_draft.json`，`schemaVersion = 1`，不是 Room 表、不进备份。
+`SessionDraftStore`（`data/SessionDraftStore.kt`）**当前写 v2**：`filesDir/session_draft_v2.json`，`schemaVersion = 2`。不是 Room 表、不进备份。
 
-- 快照含：draftKey、sessionId、dateEpochDay、note、totalElapsedMillis、timerRunning、savedAtEpochMillis、finishing、finishedDurationMillis、photoId、动作/组（id、负重模式、重量文本、次数、完成状态、动作计时）及配重片可选键。
-- 写入临时文件 + `fsync` + rename；350ms 防抖 + 每 5 秒检查点；保存/舍弃/删除时清空。
+- 快照含：draftKey、sessionId、dateEpochDay、note、totalElapsedMillis、timerRunning、savedAtEpochMillis、finishing、finishedDurationMillis、photoId，以及每个动作实例的 `id`（= `exerciseDraftId`）、`exerciseId`、`trackingType`、`sortOrder`、`bodyCategoryIdSnapshot`、计时字段、`cardio`（durationMillis / distanceMeters / rounds / repsPerRound / note）与组列表。
+- **距离只存整数米**，草稿读写不做 km↔m 换算，避免多次往返漂移；显示时才临时换算。
+- 写入临时文件 + `fsync` + rename，写完**读回校验**；校验通过才把同一条训练的 v1 文件改名归档（`session_draft.v1.archived.json`）。校验失败抛错，v1 原样保留。
+- 350ms 防抖 + 每 5 秒检查点；保存/舍弃/删除时清空（含归档/留档文件）。
+- **v1 兼容**（`session_draft.json`，`schemaVersion = 1`）：v2 优先；没有可用 v2 时读 v1，`sortOrder` 用数组下标补齐，缺 `trackingType` 按 `STRENGTH`，`bodyCategoryIdSnapshot` 与 `cardio` 保持 null（**不伪造**）。v1 的有氧实例只有实例时长，没有距离/组数等录入值。
+- **有氧原文**：v2 的 `cardio` 除了数值（时长、整数米距离、组数、每组次数、备注）还存三个输入框原文（`distanceText` / `roundsText` / `repsPerRoundText`）与 `completed` 完成勾。原文优先恢复，所以 `3.5210` 不会被改写成 `3.521`、没填完的 `2.` 也原样回来；旧草稿缺这三个键时才按数值反推（`3521` → `3.521`），空值（`""` 在 JSON 层落成 null）恢复成空输入框。缺 `completed` 按未完成处理，不猜成已完成。
+- **有氧计时**：有氧实例添加即开始计时，可暂停 / 继续；`durationMillis` 只记「已结算」的部分，正在走的那一段由 `timerStartedAtElapsed` 现场推算（`CardioInputLogic.displayedMillis`）。写草稿时先结算再序列化，所以草稿里永远是截至写盘时刻的累计值；**恢复后一律是暂停态**（`elapsedRealtime` 不跨进程，绝不凭空补时长）。勾「完成」也先结算再停表。
+- **冲突**：v1 与 v2 同时存在且 `draftKey` 不同 = 两场不同的训练，冷启动弹窗让用户选一份（不按时间戳自动取舍），被放弃的一份改名 `*.discarded.json` 留档。同 `draftKey` 视为同一条草稿的升级中间态，写 v2 成功后直接归档 v1。
+- **损坏**：v2 解析失败时原文件保留、退回 v1；下次正常写入前把损坏文件改名 `session_draft_v2.corrupt.json`，绝不直接覆盖。
 - 恢复：Activity SavedState 恢复 activeDraft/screen；VM 冷启动读快照，经 `WorkoutRepository.findExercise` 重取动作，按 `savedAtEpochMillis` 补齐进程死亡期间计时；照片只存 photoId 再异步解码。
-- **兼容**：新增字段全部可选，旧草稿缺键走默认值；`schemaVersion` 未升，因此没有「升版即丢草稿」的问题。`mode` 仍是原值，旧草稿不会被误判成配重片。
+- **类型冻结**：恢复出的实例类型只认快照里的 `trackingType`，不看动作库当前类型；删除实例再重新添加才重新读取动作库类型。编辑已有 Session 时，有 `workout_sets` 的实例一律按 `STRENGTH` 还原（历史力量数据不因动作库改类型而变形），有氧实例用 `cardio_records.trackingTypeSnapshot`。
 - 独立计时器**不进草稿**，进程被杀随 App 归零。
 
 ## 日历上色与日类型
 
-- `CalendarDayColorLogic`（`data/CalendarDayColor.kt`），小日历与展开月历共用 `paintsFor`。普通训练日按合并后部位大类容量最高者上色（胸/背/肩/腿/臂/其他，其他色 `#90A4AE`），并列按枚举顺序；特殊日盖过：偷懒 `#FFEB3B`、放纵 `#EC407A`、休息 `#D8DDE3`。无组无标记不上色；容量在 Kotlin 用有效重量算，不是 SQL SUM；零容量有组仍占位。
+- `CalendarDayColorLogic`（`data/CalendarDayColor.kt`），小日历与展开月历共用 `paintsFor`。普通训练日按合并后部位大类容量最高者上色（胸/背/肩/腿/臂/其他，其他色 `#90A4AE`），并列按枚举顺序；特殊日盖过：偷懒 `#FFEB3B`、放纵 `#EC407A`、休息 `#D8DDE3`。无组无标记不上色；容量在 Kotlin 用有效重量算，不是 SQL SUM；零容量有组仍占位。**纯有氧日**（无任何力量组、有有氧记录）用追加在枚举末尾的 `CARDIO` 色上色并标「有氧」；混合日仍由力量容量决定颜色，有氧不改写；休息/放纵/偷懒等显式标记依旧优先。
 - 同一天训练卡片与动作按部位分组、按容量降序，容量相同保持原先后。
-- `DayKind`：`TRAINING` / `REST` / `INDULGE` / `LAZY`，解析与切换在 `DayKindLogic`。选择器只提供休息/放纵/偷懒；有组时训练日由数据推断。格子短标记 `Zzz` / `吃吃吃` / `躺平`。`day_kinds` 进备份键 `dayKinds`（可选）。
+- `DayKind`：`TRAINING` / `REST` / `INDULGE` / `LAZY`，解析与切换在 `DayKindLogic`。选择器只提供休息/放纵/偷懒；**有力量组或有有氧记录**时训练日由数据推断（纯有氧日也算练过，`HomePeriod` / `MineStats` 同口径）。格子短标记 `Zzz` / `吃吃吃` / `躺平`。`day_kinds` 进备份键 `dayKinds`（可选）。
 - 展开月历格子在数字下方显示训练部位（`data/CalendarDayParts.kt`），复用 `CalendarColorCategory` 归并；按容量降序、最多 3 个 + 省略号，字符预算折叠（还有后续限 4 字符、末位限 5 字符）。日类型标记与部位文字同显。
 
 ## 动作库与收藏排序

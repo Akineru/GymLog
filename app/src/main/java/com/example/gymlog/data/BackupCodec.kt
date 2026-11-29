@@ -9,10 +9,16 @@ object BackupCodec {
     const val FORMAT = "gymlog"
 
     /**
-     * 2 → 3：`sets` 里新增配重片明细（`plateBarId` / `plateBarCustomKg` / `platePerSideKg`）。
-     * 三个键都可选，v1 / v2 的老文件照旧能导入（缺省 = 没有明细）。
+     * 3 → 4：有氧功能落地后新增的数据。
+     *
+     * - `exercises.trackingType`：动作库默认训练类型，缺键按 `STRENGTH`。
+     * - `sets.exerciseDraftId` / `sortOrder`：力量实例身份与顺序，缺键为 null / 回落到 `exerciseOrder`。
+     * - `exerciseDurations.exerciseDraftId` / `bodyCategoryIdSnapshot` / `sortOrder`：同上，缺键保持 null。
+     * - `cardioRecords`：有氧记录整表，缺键为空列表。
+     *
+     * v1–v3 的老文件照旧能导入（全部按缺键降级）；v4 文件在更旧的 App 上判 `UNSUPPORTED`。
      */
-    const val VERSION = 3
+    const val VERSION = 4
 
     fun encode(snapshot: GymLogSnapshot, exportedAt: Long): String {
         val root = JSONObject()
@@ -30,6 +36,10 @@ object BackupCodec {
         })
         root.put("exerciseDurations", JSONArray().apply {
             snapshot.exerciseDurations.forEach { put(it.toJson()) }
+        })
+        // v4：有氧记录独立成表，不写 workout_sets，也不进容量 / PR
+        root.put("cardioRecords", JSONArray().apply {
+            snapshot.cardioRecords.forEach { put(it.toJson()) }
         })
         val profileJson = snapshot.profile?.toJson(snapshot.avatarImage)
         if (profileJson != null) {
@@ -89,12 +99,25 @@ object BackupCodec {
                 ?.objects()
                 ?.map { it.toExerciseDuration() }
                 .orEmpty(),
+            // v1–v3 没有有氧表：缺键当空列表，不清库里已有的有氧行（导入本就是整库替换）
+            cardioRecords = root.optJSONArray("cardioRecords")
+                ?.objects()
+                ?.map { it.toCardioRecord() }
+                .orEmpty(),
             profile = profile,
             measurements = root.getJSONArray("measurements").objects().map { it.toMeasurement() },
             legacyRecords = root.getJSONArray("legacyRecords").objects().map { it.toLegacy() },
             dayNotes = root.optJSONArray("dayNotes")?.objects()?.map { it.toDayNote() }.orEmpty(),
             dayKinds = root.optJSONArray("dayKinds")?.objects()?.map { it.toDayKind() }.orEmpty(),
-            exerciseMuscles = root.optJSONArray("exerciseMuscles")?.objects()?.map { it.toMuscleLink() }.orEmpty(),
+            // 兼容旧备份：预设动作映射会被写两遍（库里一份 + 预设一份），
+            // 且可能带已下线肌群。按 (动作, 肌群) 去重并丢弃未知肌群，避免自己导出的
+            // 文件因 DUPLICATE_MUSCLE_LINK / UNKNOWN_MUSCLE 导不进来。
+            exerciseMuscles = root.optJSONArray("exerciseMuscles")
+                ?.objects()
+                ?.map { it.toMuscleLink() }
+                ?.filter { it.muscleId in MuscleCatalog.byId }
+                ?.distinctBy { it.exerciseId to it.muscleId }
+                .orEmpty(),
             timerRecords = timers.first,
             timerLaps = timers.second,
             avatarImage = avatar,
@@ -132,6 +155,8 @@ private fun ExerciseEntity.toJson(): JSONObject {
         .putNullable("equipmentCategoryId", equipmentCategoryId)
         .put("classificationStatus", classificationStatus)
         .put("classificationVersion", classificationVersion)
+        // v4 新增：动作库默认训练类型。旧备份缺键按 STRENGTH 恢复。
+        .put("trackingType", trackingType)
         // v20 新增字段。旧备份里没有这几项，读取时都会回落到默认值。
         .put("priority", priority)
         .put("isFavorite", isFavorite)
@@ -175,6 +200,8 @@ private fun JSONObject.toExercise(): ExerciseEntity {
             .takeIf { it.isNotBlank() }
             ?: ExerciseClassification.STATUS_UNMIGRATED,
         classificationVersion = optInt("classificationVersion", 0),
+        // v4 起才有；v1–v3 备份没有这个键，一律按力量恢复
+        trackingType = TrackingType.fromStorage(optString("trackingType")).storage,
         // v21 起优先级合法范围 0–10；旧备份里可能还有 0–100 的值，恢复时钳回合法区间
         priority = optInt("priority", ExercisePriority.DEFAULT).coerceIn(ExercisePriority.MIN, ExercisePriority.MAX),
         isFavorite = optBoolean("isFavorite", false),
@@ -219,16 +246,65 @@ private fun ExerciseDurationEntity.toJson(): JSONObject {
         .put("exerciseOrder", exerciseOrder)
         .put("durationMillis", durationMillis)
         .put("createdAt", createdAt)
+        // v4 新增：实例身份、分类快照与顺序；旧行照实写 null，不补造
+        .putNullable("exerciseDraftId", exerciseDraftId)
+        .putNullable("bodyCategoryIdSnapshot", bodyCategoryIdSnapshot)
+        .put("sortOrder", sortOrder)
 }
 
 private fun JSONObject.toExerciseDuration(): ExerciseDurationEntity {
+    val order = getInt("exerciseOrder")
     return ExerciseDurationEntity(
         id = getString("id"),
         sessionId = getString("sessionId"),
         exerciseId = getString("exerciseId"),
-        exerciseOrder = getInt("exerciseOrder"),
+        exerciseOrder = order,
         durationMillis = getLong("durationMillis"),
         createdAt = getLong("createdAt"),
+        // v1–v3 没有这三项：保持 null / 回落到 exerciseOrder，与数据库迁移口径一致
+        exerciseDraftId = optStringOrNull("exerciseDraftId"),
+        bodyCategoryIdSnapshot = optStringOrNull("bodyCategoryIdSnapshot"),
+        sortOrder = optInt("sortOrder", order),
+    )
+}
+
+/** v4：有氧记录。名称与类型都用快照，恢复后不受动作库当前状态影响。 */
+private fun CardioRecordEntity.toJson(): JSONObject {
+    return JSONObject()
+        .put("id", id)
+        .put("sessionId", sessionId)
+        .put("exerciseId", exerciseId)
+        .put("exerciseNameSnapshot", exerciseNameSnapshot)
+        .put("trackingTypeSnapshot", trackingTypeSnapshot)
+        .put("exerciseDraftId", exerciseDraftId)
+        .put("dateEpochDay", dateEpochDay)
+        .put("durationMillis", durationMillis)
+        .putNullable("distanceMeters", distanceMeters)
+        .putNullable("rounds", rounds)
+        .putNullable("repsPerRound", repsPerRound)
+        .putNullable("note", note)
+        .put("sortOrder", sortOrder)
+        .put("createdAt", createdAt)
+        .put("updatedAt", updatedAt)
+}
+
+private fun JSONObject.toCardioRecord(): CardioRecordEntity {
+    return CardioRecordEntity(
+        id = getString("id"),
+        sessionId = getString("sessionId"),
+        exerciseId = getString("exerciseId"),
+        exerciseNameSnapshot = optString("exerciseNameSnapshot"),
+        trackingTypeSnapshot = TrackingType.fromStorage(optString("trackingTypeSnapshot")).storage,
+        exerciseDraftId = optString("exerciseDraftId"),
+        dateEpochDay = getLong("dateEpochDay"),
+        durationMillis = getLong("durationMillis"),
+        distanceMeters = optLongOrNull("distanceMeters"),
+        rounds = optIntOrNull("rounds"),
+        repsPerRound = optIntOrNull("repsPerRound"),
+        note = optStringOrNull("note"),
+        sortOrder = optInt("sortOrder", 0),
+        createdAt = optLong("createdAt", 0L),
+        updatedAt = optLong("updatedAt", 0L),
     )
 }
 
@@ -259,14 +335,18 @@ private fun WorkoutSetEntity.toJson(): JSONObject {
         .put("platePerSideKg", JSONArray().apply {
             PlateLogic.decodePerSide(platePerSideText).forEach { put(it) }
         })
+        // v4 新增：力量实例身份与显示顺序
+        .putNullable("exerciseDraftId", exerciseDraftId)
+        .put("sortOrder", sortOrder)
 }
 
 private fun JSONObject.toSet(): WorkoutSetEntity {
+    val order = getInt("exerciseOrder")
     return WorkoutSetEntity(
         id = getString("id"),
         sessionId = getString("sessionId"),
         exerciseId = getString("exerciseId"),
-        exerciseOrder = getInt("exerciseOrder"),
+        exerciseOrder = order,
         setIndex = getInt("setIndex"),
         weightMode = getString("weightMode"),
         weightKg = optDoubleOrNull("weightKg"),
@@ -279,6 +359,9 @@ private fun JSONObject.toSet(): WorkoutSetEntity {
             ?.let { array -> (0 until array.length()).map { array.optDouble(it, 0.0) } }
             ?.let { PlateLogic.encodePerSide(it) }
             ?.ifEmpty { null },
+        // v1–v3 没有实例身份：保持 null（不伪造 UUID），顺序回落到 exerciseOrder
+        exerciseDraftId = optStringOrNull("exerciseDraftId"),
+        sortOrder = optInt("sortOrder", order),
     )
 }
 

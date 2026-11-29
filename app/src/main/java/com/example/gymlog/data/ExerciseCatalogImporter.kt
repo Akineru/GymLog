@@ -351,6 +351,7 @@ open class ExerciseCatalogImporter(
             equipmentCategoryId = equipmentCategory().id,
             classificationStatus = classificationStatus(),
             classificationVersion = ExerciseClassification.VERSION,
+            trackingType = (CardioTrackingCatalog.typeForDatasetId(localId) ?: TrackingType.STRENGTH).storage,
         )
 
         fun classificationStatus(): String {

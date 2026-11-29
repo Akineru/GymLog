@@ -46,4 +46,13 @@ data class WorkoutSetEntity(
     val plateBarCustomKg: Double? = null,
     /** 每侧片子，见 [PlateLogic.encodePerSide]；空片或非配重片为 null。 */
     val platePerSideText: String? = null,
+    /**
+     * 动作实例 UUID（添加动作时生成）。同一个动作在一次训练里加两次，靠它区分两个实例；
+     * [exerciseOrder] 只表示当时的顺序，不再用于身份。
+     *
+     * 旧记录没有这个值：迁移时保持 null，不猜测、不生成——旧数据本来就没有实例身份。
+     */
+    val exerciseDraftId: String? = null,
+    /** 与有氧记录共用的显示顺序；只影响排序。旧记录迁移时回填为 [exerciseOrder]。 */
+    val sortOrder: Int = 0,
 )

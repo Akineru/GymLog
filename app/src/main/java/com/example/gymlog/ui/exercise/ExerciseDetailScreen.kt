@@ -45,6 +45,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +98,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import com.example.gymlog.R
+import com.example.gymlog.data.CardioRecordEntity
 import com.example.gymlog.data.ExerciseAliases
 import com.example.gymlog.data.ExerciseClassification
 import com.example.gymlog.data.ExerciseEntity
@@ -112,8 +114,11 @@ import com.example.gymlog.data.MuscleRole
 import com.example.gymlog.data.PersonalRecordLogic
 import com.example.gymlog.data.WeightLogic
 import com.example.gymlog.data.WeightMode
+import com.example.gymlog.data.TrackingType
+import com.example.gymlog.data.TrainingTimerLogic
 import com.example.gymlog.data.displayName
 import com.example.gymlog.ui.muscle.MuscleFigure
+import com.example.gymlog.ui.session.CardioInputLogic
 import com.example.gymlog.ui.muscle.rememberMuscleSex
 import com.example.gymlog.ui.theme.GymLogCard
 import com.example.gymlog.ui.theme.GymLogRadii
@@ -141,6 +146,7 @@ fun ExerciseDetailScreen(
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val cardioHistory by viewModel.cardioHistory.collectAsStateWithLifecycle()
     // 要点页的「怎么做」来自数据集自带的中文步骤，单独收一条，避免撑大 uiState
     val instructionSteps by viewModel.instructionSteps.collectAsStateWithLifecycle()
     val exercise = state.exercise
@@ -285,6 +291,7 @@ fun ExerciseDetailScreen(
                         when (page) {
                             TAB_HISTORY -> HistoryTab(
                                 history = state.history,
+                                cardioHistory = cardioHistory,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             TAB_CUES -> CuesTab(
@@ -315,12 +322,13 @@ fun ExerciseDetailScreen(
         ExerciseDetailEditDialog(
             exercise = exercise,
             onDismiss = { showEdit = false },
-            onSave = { aliases, howTo, cues ->
+            onSave = { aliases, howTo, cues, trackingType ->
                 viewModel.saveTrainingFields(
                     aliases = aliases,
                     howTo = howTo,
                     cues = cues,
                 )
+                viewModel.setTrackingType(trackingType)
                 showEdit = false
             },
         )
@@ -758,9 +766,10 @@ private fun bodyPartLabel(exercise: ExerciseEntity): String {
 @Composable
 private fun HistoryTab(
     history: List<ExerciseHistoryEntry>,
+    cardioHistory: List<CardioRecordEntity>,
     modifier: Modifier = Modifier,
 ) {
-    if (history.isEmpty()) {
+    if (history.isEmpty() && cardioHistory.isEmpty()) {
         Box(
             modifier = modifier.padding(24.dp),
             contentAlignment = Alignment.Center,
@@ -788,8 +797,105 @@ private fun HistoryTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(history, key = { it.sessionId }) { entry ->
-            HistoryEntryCard(entry = entry, formatter = formatter)
+        // 有氧记录只来自 cardio_records；力量历史只来自 workout_sets，两段各标各的
+        if (cardioHistory.isNotEmpty()) {
+            item(key = "cardio-header") {
+                Text(
+                    text = stringResource(R.string.exercise_detail_history_cardio),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(cardioHistory, key = { "cardio-${it.id}" }) { row ->
+                CardioHistoryCard(row = row, formatter = formatter)
+            }
+        }
+        if (history.isNotEmpty()) {
+            if (cardioHistory.isNotEmpty()) {
+                item(key = "strength-header") {
+                    Text(
+                        text = stringResource(R.string.exercise_detail_history_strength),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(history, key = { it.sessionId }) { entry ->
+                HistoryEntryCard(entry = entry, formatter = formatter)
+            }
+        }
+    }
+}
+
+/** 动作详情里的有氧历史一条：日期 + 类型 + 时长 + 距离 / 组数次数 + 备注。 */
+@Composable
+private fun CardioHistoryCard(
+    row: CardioRecordEntity,
+    formatter: DateTimeFormatter,
+) {
+    val type = TrackingType.fromStorage(row.trackingTypeSnapshot)
+    GymLogCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(GymLogSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(
+                        when (type) {
+                            TrackingType.CARDIO_CONTINUOUS -> R.string.tracking_type_cardio_continuous
+                            TrackingType.CARDIO_INTERVAL -> R.string.tracking_type_cardio_interval
+                            TrackingType.CARDIO_UNKNOWN, TrackingType.STRENGTH ->
+                                R.string.tracking_type_cardio_unknown
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = LocalDate.ofEpochDay(row.dateEpochDay).format(formatter),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = TrainingTimerLogic.formatDurationChinese(row.durationMillis),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            row.distanceMeters?.takeIf { it > 0L }?.let { meters ->
+                Text(
+                    text = stringResource(
+                        R.string.cardio_history_distance,
+                        CardioInputLogic.formatDistanceText(meters),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (row.rounds != null || row.repsPerRound != null) {
+                Text(
+                    text = stringResource(
+                        R.string.cardio_history_rounds,
+                        row.rounds ?: 0,
+                        row.repsPerRound ?: 0,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            row.note?.takeIf { it.isNotBlank() }?.let { note ->
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1024,11 +1130,12 @@ private fun InfoLine(label: String, value: String) {
 private fun ExerciseDetailEditDialog(
     exercise: ExerciseEntity,
     onDismiss: () -> Unit,
-    onSave: (aliases: String, howTo: String, cues: String) -> Unit,
+    onSave: (aliases: String, howTo: String, cues: String, TrackingType) -> Unit,
 ) {
     var aliases by remember { mutableStateOf(ExerciseAliases.parse(exercise.aliases)) }
     var howTo by remember { mutableStateOf(exercise.howTo.orEmpty()) }
     var cues by remember { mutableStateOf(exercise.cues.orEmpty()) }
+    var trackingType by remember { mutableStateOf(TrackingType.fromStorage(exercise.trackingType)) }
     var addingAlias by remember { mutableStateOf(false) }
     var aliasDraft by remember { mutableStateOf("") }
 
@@ -1078,6 +1185,22 @@ private fun ExerciseDetailEditDialog(
                         .padding(horizontal = GymLogSpacing.lg),
                     verticalArrangement = Arrangement.spacedBy(GymLogSpacing.md),
                 ) {
+                    Text(
+                        text = stringResource(R.string.tracking_type_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TrackingType.entries.forEach { type ->
+                            FilterChip(
+                                selected = trackingType == type,
+                                onClick = { trackingType = type },
+                                label = { Text(trackingTypeLabel(type)) },
+                            )
+                        }
+                    }
                     AliasEditor(
                         aliases = aliases,
                         adding = addingAlias,
@@ -1122,7 +1245,14 @@ private fun ExerciseDetailEditDialog(
                     }
                     Spacer(Modifier.width(GymLogSpacing.xs))
                     Button(
-                        onClick = { onSave(ExerciseAliases.join(aliases).orEmpty(), howTo, cues) },
+                        onClick = {
+                            onSave(
+                                ExerciseAliases.join(aliases).orEmpty(),
+                                howTo,
+                                cues,
+                                trackingType,
+                            )
+                        },
                         shape = RoundedCornerShape(GymLogRadii.input),
                     ) {
                         Text(stringResource(R.string.exercise_detail_edit_save))

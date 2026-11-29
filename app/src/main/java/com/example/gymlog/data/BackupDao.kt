@@ -20,6 +20,9 @@ abstract class BackupDao {
     @Query("SELECT * FROM exercise_durations")
     abstract suspend fun allExerciseDurations(): List<ExerciseDurationEntity>
 
+    @Query("SELECT * FROM cardio_records")
+    abstract suspend fun allCardioRecords(): List<CardioRecordEntity>
+
     @Query("SELECT * FROM body_profile WHERE id = 1 LIMIT 1")
     abstract suspend fun profile(): BodyProfileEntity?
 
@@ -51,6 +54,9 @@ abstract class BackupDao {
     abstract suspend fun insertExerciseDurations(rows: List<ExerciseDurationEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertCardioRecords(rows: List<CardioRecordEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertProfile(profile: BodyProfileEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -73,6 +79,9 @@ abstract class BackupDao {
 
     @Query("DELETE FROM exercise_durations")
     abstract suspend fun clearExerciseDurations()
+
+    @Query("DELETE FROM cardio_records")
+    abstract suspend fun clearCardioRecords()
 
     @Query("DELETE FROM workout_sessions")
     abstract suspend fun clearSessions()
@@ -137,6 +146,9 @@ abstract class BackupDao {
     @Transaction
     open suspend fun clearAll() {
         clearExerciseDurations()
+        // cardio_records 对 exercises 是 RESTRICT，必须在清动作之前先清掉；
+        // 否则有有氧记录时「清除数据」会直接失败。
+        clearCardioRecords()
         clearSets()
         clearSessions()
         clearExerciseMuscles()
@@ -159,6 +171,9 @@ abstract class BackupDao {
     @Transaction
     open suspend fun replaceAll(snapshot: GymLogSnapshot) {
         clearExerciseDurations()
+        // cardio_records 对 exercises 是 RESTRICT，必须在清动作之前先清掉。
+        // v1–v3 备份没有有氧段（解码为空列表），导入后库里不再有旧有氧行。
+        clearCardioRecords()
         clearSets()
         clearSessions()
         clearExerciseMuscles()
@@ -179,6 +194,9 @@ abstract class BackupDao {
         if (snapshot.sets.isNotEmpty()) insertSets(snapshot.sets)
         if (snapshot.exerciseDurations.isNotEmpty()) {
             insertExerciseDurations(snapshot.exerciseDurations)
+        }
+        if (snapshot.cardioRecords.isNotEmpty()) {
+            insertCardioRecords(snapshot.cardioRecords)
         }
         snapshot.profile?.let { insertProfile(it.copy(id = BodyProfileEntity.PROFILE_ID)) }
         if (snapshot.measurements.isNotEmpty()) insertMeasurements(snapshot.measurements)

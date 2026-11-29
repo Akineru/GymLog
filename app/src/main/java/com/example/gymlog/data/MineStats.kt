@@ -17,7 +17,9 @@ object MineStats {
     fun trainingDayCount(sessions: List<SessionDetail>, todayEpochDay: Long): Int {
         val first = sessions
             .asSequence()
-            .filter { session -> session.exercises.any { it.sets.isNotEmpty() } }
+            .filter { session ->
+                session.exercises.any { it.sets.isNotEmpty() } || session.cardioRecords.isNotEmpty()
+            }
             .minOfOrNull { it.session.dateEpochDay }
             ?: return 0
         val span = todayEpochDay - first + 1L

@@ -86,6 +86,7 @@ class ExerciseRepository(
         weightMode: WeightMode,
         aliases: String?,
         muscles: List<MuscleLink> = emptyList(),
+        trackingType: TrackingType = TrackingType.STRENGTH,
     ): Result<Unit> {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
@@ -122,6 +123,7 @@ class ExerciseRepository(
                 aliases = trimmedAliases,
                 createdAt = System.currentTimeMillis(),
                 source = ExerciseSource.CUSTOM,
+                trackingType = trackingType.storage,
             ),
         )
         if (links.isNotEmpty()) muscleDao.insertAll(links.map { it.toEntity() })
@@ -135,6 +137,11 @@ class ExerciseRepository(
         MuscleMapLogic.validateLinks(setOf(exerciseId), links)
         muscleDao.deleteForExercise(exerciseId)
         if (links.isNotEmpty()) muscleDao.insertAll(links.map { it.toEntity() })
+    }
+
+    /** 修改动作库当前默认类型；只影响以后新添加的动作实例。 */
+    suspend fun setTrackingType(exerciseId: String, trackingType: TrackingType) {
+        exerciseDao.updateTrackingType(exerciseId, trackingType.storage)
     }
 
     suspend fun deleteExercise(id: String) {

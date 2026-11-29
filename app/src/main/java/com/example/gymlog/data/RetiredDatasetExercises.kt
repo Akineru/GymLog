@@ -89,10 +89,17 @@ fun GymLogSnapshot.withoutRetiredDatasetExercises(): GymLogSnapshot {
         val keeper = keeperOf.getValue(duration.exerciseId)
         if (keeper in survivingIds) duration.copy(exerciseId = keeper) else null
     }
+    // 有氧记录同样改挂到保留动作，避免旧备份里的引用指向被删掉的动作
+    val cardio = cardioRecords.mapNotNull { record ->
+        if (record.exerciseId !in keeperOf) return@mapNotNull record
+        val keeper = keeperOf.getValue(record.exerciseId)
+        if (keeper in survivingIds) record.copy(exerciseId = keeper) else null
+    }
     return copy(
         exercises = exercises.filterNot { it.id in keeperOf },
         sets = sets,
         exerciseDurations = durations,
+        cardioRecords = cardio,
         exerciseMuscles = exerciseMuscles.filterNot { it.exerciseId in keeperOf },
     )
 }

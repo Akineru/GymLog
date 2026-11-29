@@ -62,6 +62,11 @@ data class ExerciseEntity(
     val howTo: String? = null,
     /** 要点：动作细节 / 注意点。空表示尚未维护。 */
     val cues: String? = null,
+    /**
+     * 动作库当前默认训练类型。只决定「以后新添加的动作实例」用哪套模板，
+     * 不直接充当历史记录类型；历史记录类型由记录自身快照决定。
+     */
+    val trackingType: String = TrackingType.DEFAULT_STORAGE,
 ) {
     fun workingPr(): PersonalRecord? = toRecord(
         workingPrWeightKg,
